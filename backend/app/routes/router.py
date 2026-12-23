@@ -1,0 +1,16 @@
+from fastapi import APIRouter
+
+from app.routes.health import router as health_router
+
+api_router = APIRouter()
+api_router.include_router(health_router)
+
+# Future feature routers will be registered here as T4+ tasks are implemented:
+# api_router.include_router(profiles_router)
+# api_router.include_router(garments_router)
+# api_router.include_router(marketplace_router)
+# api_router.include_router(wardrobe_router)
+# api_router.include_router(adaptation_router)
+# api_router.include_router(analysis_router)
+# api_router.include_router(recommendations_router)
+# api_router.include_router(try_on_router)

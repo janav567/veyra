@@ -4,14 +4,19 @@ An inclusive and sustainable AI fashion platform built for **HackTheFashion Glob
 
 Veyra connects retail, resale, rental, adaptive clothing, and inclusive sizing through one central intelligence engine. Its core USP, **"The Closest Yes"**, explains what could make a garment suitable instead of simply rejecting it.
 
-> **Current Status:** Task T2 (Website Framework & Shared Layout) — editorial React + Vite + Tailwind frontend with React Router DOM, modular feature folders, shared design tokens, and FastAPI backend health check preserved at `/status`.
+> **Current Status:** Task T4 (Shared Data Schemas & API Contracts) — SQLAlchemy models (`garments`, `garment_listings`, `user_profiles`, `wardrobe_items`, `schema_versions`), Pydantic validation schemas, recommendation/try-on/tailor-card contracts, and shared docs in `docs/DATA_MODELS.md` and `docs/API_CONTRACTS.md`.
+
+## Documentation
+
+- [Shared Data Models](docs/DATA_MODELS.md) — Entities, ER diagram, units (`cm`, `INR`), unknown vs negative conventions, and safe migration strategy
+- [Shared API Contracts](docs/API_CONTRACTS.md) — Implemented vs planned endpoints, example payloads, error envelope, and two-developer ownership split
 
 ## Tech Stack
 
 - **Frontend:** React, Vite, JavaScript, React Router DOM, Tailwind CSS (`@tailwindcss/vite`)
-- **Backend:** Python, FastAPI, Uvicorn, SQLAlchemy (prepared for SQLite)
-- **Database:** SQLite
-- **Future Integrations:** Clothsy AI API (virtual try-on) and a vision AI API (server-side only)
+- **Backend:** Python, FastAPI, Uvicorn, SQLAlchemy (SQLite), pytest, httpx
+- **Database:** SQLite (`backend/data/veyra.db`, gitignored; created automatically on startup)
+- **Future Integrations:** Clothsy AI API (virtual try-on) and a vision AI API (server-side only, optional placeholders)
 
 ## Project Structure
 
@@ -22,15 +27,26 @@ veyra/
 ├── README.md
 ├── backend/
 │   ├── requirements.txt
+│   ├── tests/                 # pytest suite (health, DB, CORS, errors, config)
 │   └── app/
-│       ├── main.py            # FastAPI app & CORS configuration
-│       ├── core/              # Settings & environment loading
-│       ├── database/          # SQLite engine, Base & session dependency
-│       ├── models/            # Future SQLAlchemy ORM models
-│       ├── schemas/           # Pydantic request/response schemas
-│       ├── routes/            # API route handlers (health endpoint)
-│       ├── services/          # Future business & external API services
-│       └── engines/           # Future intelligence engines
+│       ├── main.py            # FastAPI app factory, lifespan init_db, CORS & logging
+│       ├── core/              # Settings, structured logging, error handlers
+│       ├── database/          # SQLite engine, session dependency, init_db & health check
+│       ├── models/            # Shared ORM export registry (final schemas in T4)
+│       ├── schemas/           # Common error & health Pydantic schemas
+│       ├── routes/            # Health routes (/api/health, /api/health/db) & central router
+│       ├── services/          # Shared service layer placeholder
+│       ├── engines/           # Shared intelligence engine placeholder
+│       ├── utils/             # Shared utility helpers (consistent DB path resolution)
+│       └── features/          # Parallel-friendly backend feature modules
+│           ├── profiles/      # User profiles
+│           ├── garments/      # Garment catalogue
+│           ├── marketplace/   # Retail, resale & rental
+│           ├── wardrobe/      # Personal wardrobe
+│           ├── adaptation/    # Adaptive clothing & alterations
+│           ├── analysis/      # Garment analysis (future vision AI)
+│           ├── recommendations/ # Recommendation engine ('The Closest Yes')
+│           └── try_on/        # Virtual try-on (future Clothsy AI)
 └── frontend/
     ├── index.html
     ├── package.json
@@ -113,7 +129,16 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 - Health endpoint: `http://localhost:8000/api/health`
+- Database health endpoint: `http://localhost:8000/api/health/db`
 - Interactive API docs: `http://localhost:8000/docs`
+
+**Run Backend Tests:**
+
+```bash
+cd backend
+source venv/bin/activate
+pytest -v
+```
 
 **Terminal 2 — Frontend (http://localhost:5173):**
 

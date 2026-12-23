@@ -14,10 +14,17 @@ backend/venv/
 venv/
 .venv/
 
-# SQLite database files
+# SQLite database files & generated data
+backend/data/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
+
+# Test & coverage artifacts
+.coverage
+htmlcov/
 
 # Node / Frontend
 node_modules/
