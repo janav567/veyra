@@ -32,17 +32,6 @@ Veyra is a resale and rental fashion web app with virtual try-on. Second-hand an
 - Encourages reuse of clothing
 - Aims to reduce unwanted purchases and returns
 
-## Tech Stack
-- Frontend: [add]
-- Backend: [add]
-- Try-on: Clothsy AI API
-
-## Setup
-1. Clone the repository: `git clone [repository URL]`
-2. Install dependencies: `[install command]`
-3. Add your API key to a `.env` file: `CLOTHSY_API_KEY=your_key`
-4. Start the app: `[run command]`
-
 ## Privacy and Responsible Use
 - Only use photos of adults who have given consent
 - No images of minors
