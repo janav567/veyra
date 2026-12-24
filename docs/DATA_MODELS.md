@@ -17,7 +17,7 @@ Source of truth:
 | Currency / Prices | Indian Rupees (`INR`), suffix `_inr`, `Numeric(10, 2)`, validated `>= 0` |
 | Naming | `snake_case` in backend DB & JSON payloads |
 | Unknown vs Negative | `null` (`None`) = **unknown / not provided / not assessed**; `false` = **confirmed no**; `[]` = **confirmed none** |
-| Privacy | No medical condition or disability disclosure fields exist in the user profile |
+| Privacy | Dressing profile (incl. `implanted_device`) is kept in the browser and sent per request via `inline_profile`. **Flag:** existing `user_profiles` table in SQLite predates this rule and is NOT expanded with the new dressing/safety fields. |
 | Fit Honesty | Compatibility scores are **estimates** (`is_estimate: true`) — never guaranteed physical fit |
 
 ## Entity Relationship Overview
@@ -87,7 +87,8 @@ Canonical garment record shared across retail, resale, rental, and AI modules.
 - **Identity & metadata:** `id`, `name` (required), `description`, `category` (`GarmentCategory`, required), `brand`
 - **Visual & style:** `images` (`list[str] | null`), `colour`, `material`, `style`, `occasion`
 - **Sizing & measurements:** `available_sizes` (`list[str] | null`), `measurements_cm` (JSON dict keyed by size label, e.g. `{"M": {"chest_cm": 102, "garment_length_cm": 70}}`)
-- **Construction & dressability:** `stretch` (`StretchLevel`), `fit_type` (`FitType`), `closure_type` (`ClosureType`), `closure_position` (`ClosurePosition`)
+- **Construction & dressability:** `stretch` (`StretchLevel`), `fit_type` (`FitType`), `closure_type` (`ClosureType`), `closure_position` (`ClosurePosition`), `opening_type` (`OpeningType`, additive J1), `neckline_type` (`NecklineType`, additive J1)
+- **Confidence & confirmation (additive J1):** `field_confidence` (`dict[str, float] | null`, each score in `[0.0, 1.0]`), `user_confirmed` (`bool | null`)
 - **Accessibility flags (nullable = unknown, `false` = confirmed absent):** `accessibility_features` (`list[AccessibilityFeature] | null`), `is_adaptive`, `has_tag_free_finish`, `is_seated_fit_friendly`
 - **Relationship:** `listings` → `garment_listings` (`cascade="all, delete-orphan"`)
 
@@ -95,11 +96,14 @@ Canonical garment record shared across retail, resale, rental, and AI modules.
 Separate channel-specific purchase or rental records so one garment can have multiple retail, resale, and rental options across sellers, sizes, and conditions.
 
 - **Foreign key:** `garment_id` → `garments.id` (`ON DELETE CASCADE`)
-- **Channel & seller:** `channel` (`retail` | `resale` | `rental`), `seller_name`, `listing_url`, `size_label`, `condition` (`GarmentCondition`), `availability_status` (`AvailabilityStatus`), `stock_quantity`
+- **Channel & seller:** `channel` (`retail` | `resale` | `rental`), `route` (`ListingRoute`: `own` | `preowned` | `rental` | `new`, additive J1 — maps `retail↔new`, `resale↔preowned`, `rental↔rental`, owned/wardrobe↔`own`), `seller_name`, `listing_url`, `size_label`, `condition` (`GarmentCondition`), `availability_status` (`AvailabilityStatus`), `stock_quantity`
+- **Alterations & sample flag (additive J1):** `alterations_allowed` (`bool | null`), `is_sample` (`bool`, default `false`)
 - **Pricing (`INR`):** `purchase_price_inr`, `rental_price_inr`, `rental_duration_days` (`>= 1`, rental only), `security_deposit_inr` (rental only)
 - **Constraints:** non-negative prices/deposit/stock; rental listings cannot supply `purchase_price_inr` without `rental_price_inr`; non-rental listings cannot supply `rental_duration_days` or `security_deposit_inr`.
 
-### 3. `user_profiles`
+### 3. `user_profiles` *(FLAGGED — Browser-Only Dressing Profile Policy)*
+> **Task J1 Flag:** This table currently stores dressing preferences (`measurements_cm`, `preferred_closures`, `avoided_closures`, `accessibility_preferences`, `requires_dressing_assistance`, `dressing_assistance_notes`) in SQLite and is referenced by `wardrobe_items.profile_id`. Per Task J1 policy, **the dressing profile stays in the browser and is sent with requests via `RecommendationRequest.inline_profile`**. The new Task J1 fields (`one_handed_dressing`, `limited_grip`, `limited_overhead_reach`, `implanted_device`) exist **only on the Pydantic request schema** (`UserProfileBase`) and are **not** stored in `user_profiles`.
+
 Optional, privacy-respecting preference profile.
 
 - **Identity:** `id`, `display_name` (optional; no authentication yet)
@@ -107,7 +111,7 @@ Optional, privacy-respecting preference profile.
 - **Style & fit:** `preferred_fit`, `preferred_styles`, `preferred_colours`
 - **Budget (`INR`):** `budget_min_inr`, `budget_max_inr` (validated `min <= max`), `rental_budget_max_inr`, `preferred_channels`
 - **Dressing accessibility (practical preferences only):** `preferred_closures`, `avoided_closures`, `accessibility_preferences`, `requires_dressing_assistance` (`null` = prefer not to say / unknown), `dressing_assistance_notes`
-- **No medical/disability fields:** Users are never required to disclose diagnoses or disabilities.
+- **Browser-only Task J1 fields (Pydantic `UserProfileBase` only — NOT DB columns):** `one_handed_dressing` (`bool | null`), `limited_grip` (`bool | null`), `limited_overhead_reach` (`bool | null`), `implanted_device` (`yes` | `no` | `unknown`, default `unknown` — used purely to prevent unsafe closure suggestions such as magnets)
 - **Relationship:** `wardrobe_items` → `wardrobe_items` (`cascade="all, delete-orphan"`)
 
 ### 4. `wardrobe_items`
@@ -146,6 +150,16 @@ Lightweight revision tracking table managed by `backend/app/database/init_db.py`
 - `UncertaintyLevel`: `low`, `medium`, `high`
 - `TryOnStatus`: `pending`, `processing`, `completed`, `failed`, `cancelled`
 - `ModificationDifficulty`: `simple`, `moderate`, `complex`, `professional_only`
+- **Additive enums (Task J1):**
+  - `ImplantedDeviceStatus`: `yes`, `no`, `unknown`
+  - `ListingRoute`: `own`, `preowned`, `rental`, `new`
+  - `OpeningType`: `full_front`, `partial_front`, `full_back`, `partial_back`, `side`, `wrap`, `pullover`, `none`, `other`
+  - `NecklineType`: `crew`, `v_neck`, `scoop`, `boat`, `collar`, `mock_neck`, `turtleneck`, `square`, `wrap`, `off_shoulder`, `other`
+  - `SizeFitStatus`: `fits`, `tight`, `loose`, `unknown`
+  - `DressingStatus`: `easy`, `needs_change`, `blocked`, `unknown`
+  - `BudgetStatus`: `within`, `over`, `unknown`
+
+> **Dev SQLite note:** Because `Base.metadata.create_all()` does not add new columns to pre-existing tables, existing local `backend/data/veyra.db` files created during T4 should be deleted and recreated on startup (or migrated via Alembic later) when persistence routes start using the new `garments` / `garment_listings` columns.
 
 ## Safe Schema Initialisation & Migration Strategy
 

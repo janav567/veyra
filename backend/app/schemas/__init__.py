@@ -8,6 +8,15 @@ from app.schemas.common import (
     GarmentMeasurementsCm,
     ImageReference,
 )
+from app.schemas.evaluation import (
+    BudgetEvaluation,
+    DressingCheck,
+    DressingEvaluation,
+    EvaluationRequest,
+    EvaluationResponse,
+    SizeDimensionEvaluation,
+    SizeEvaluation,
+)
 from app.schemas.garment import (
     GarmentBase,
     GarmentCreate,
@@ -48,11 +57,16 @@ from app.schemas.wardrobe import (
 
 __all__ = [
     "BodyMeasurementsCm",
+    "BudgetEvaluation",
     "CompatibilityAssessment",
     "DatabaseHealthResponse",
+    "DressingCheck",
+    "DressingEvaluation",
     "ESTIMATED_FIT_DISCLAIMER",
     "ErrorDetail",
     "ErrorResponse",
+    "EvaluationRequest",
+    "EvaluationResponse",
     "GarmentBase",
     "GarmentCreate",
     "GarmentListingBase",
@@ -68,6 +82,8 @@ __all__ = [
     "RecommendationRequest",
     "RecommendationResponse",
     "ReferenceGarmentAnalysis",
+    "SizeDimensionEvaluation",
+    "SizeEvaluation",
     "SuggestedAlteration",
     "TailorCardCreateRequest",
     "TailorCardRead",

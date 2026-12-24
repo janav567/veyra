@@ -61,6 +61,64 @@ export const API_ENDPOINTS = {
  */
 
 /**
+ * Additive enums & typedefs (Task J1).
+ */
+export const IMPLANTED_DEVICE_STATUS = ["yes", "no", "unknown"];
+export const LISTING_ROUTES = ["own", "preowned", "rental", "new"];
+export const SIZE_FIT_STATUS = ["fits", "tight", "loose", "unknown"];
+export const DRESSING_STATUS = ["easy", "needs_change", "blocked", "unknown"];
+export const BUDGET_STATUS = ["within", "over", "unknown"];
+
+/**
+ * Browser-only dressing profile sent with requests via `inline_profile`.
+ * Do NOT store sensitive fields like `implanted_device` in SQLite.
+ * @typedef {Object} DressingProfile
+ * @property {{ chest_cm?: number|null, waist_cm?: number|null, shoulder_cm?: number|null }} [measurements_cm]
+ * @property {boolean|null} [one_handed_dressing]
+ * @property {boolean|null} [limited_grip]
+ * @property {boolean|null} [limited_overhead_reach]
+ * @property {"yes"|"no"|"unknown"} [implanted_device]
+ * @property {string|number|null} [budget_min_inr]
+ * @property {string|number|null} [budget_max_inr]
+ * @property {string|number|null} [rental_budget_max_inr]
+ */
+
+/**
+ * Garment listing shape (channel + additive Task J1 fields).
+ * @typedef {Object} GarmentListing
+ * @property {string} [id]
+ * @property {string} [garment_id]
+ * @property {ChannelType} channel
+ * @property {"own"|"preowned"|"rental"|"new"|null} [route]
+ * @property {string|number|null} [purchase_price_inr]
+ * @property {string|number|null} [rental_price_inr]
+ * @property {number|null} [rental_duration_days]
+ * @property {string|number|null} [security_deposit_inr]
+ * @property {boolean|null} [alterations_allowed]
+ * @property {boolean} [is_sample]
+ */
+
+/**
+ * Evaluation outcome fields on a recommendation item (Task J1).
+ * @typedef {Object} GarmentEvaluation
+ * @property {"fits"|"tight"|"loose"|"unknown"|null} [size_status]
+ * @property {"easy"|"needs_change"|"blocked"|"unknown"|null} [dressing_status]
+ * @property {"within"|"over"|"unknown"|null} [budget_status]
+ * @property {string[]} [reasons]
+ */
+
+/**
+ * Virtual try-on result payload (Task J1 additive cache/path fields).
+ * @typedef {Object} TryOnResult
+ * @property {string} job_id
+ * @property {TryOnStatus} status
+ * @property {string|null} [generated_image_ref]
+ * @property {string|null} [saved_result_path]
+ * @property {string|null} [cache_key]
+ * @property {{ code: string, message: string, retryable?: boolean }|null} [error]
+ */
+
+/**
  * Shared service ownership reference for parallel development:
  * - Developer A (AI & Personal): profiles, wardrobe, garment analysis, recommendations, try-on
  * - Developer B (Marketplace & Adaptation): garments, listings, retail/resale/rental, tailor cards

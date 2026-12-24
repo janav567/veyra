@@ -13,6 +13,9 @@ from app.models.enums import (
     FitType,
     GarmentCategory,
     GarmentCondition,
+    ListingRoute,
+    NecklineType,
+    OpeningType,
     StretchLevel,
 )
 from app.schemas.common import GarmentMeasurementsCm
@@ -22,6 +25,9 @@ class GarmentListingBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     channel: ChannelType
+    route: ListingRoute | None = None
+    alterations_allowed: bool | None = None
+    is_sample: bool = False
     seller_name: str | None = Field(default=None, max_length=140)
     listing_url: str | None = Field(default=None, max_length=500)
     currency: Literal["INR"] = "INR"
@@ -86,6 +92,10 @@ class GarmentBase(BaseModel):
     fit_type: FitType | None = None
     closure_type: ClosureType | None = None
     closure_position: ClosurePosition | None = None
+    opening_type: OpeningType | None = None
+    neckline_type: NecklineType | None = None
+    field_confidence: dict[str, float] | None = None
+    user_confirmed: bool | None = None
     accessibility_features: list[AccessibilityFeature] | None = None
     is_adaptive: bool | None = None
     has_tag_free_finish: bool | None = None
@@ -100,6 +110,20 @@ class GarmentBase(BaseModel):
             if not item or not item.strip():
                 raise ValueError("Image references must be non-empty strings.")
         return [item.strip() for item in value]
+
+    @field_validator("field_confidence")
+    @classmethod
+    def validate_field_confidence(
+        cls, value: dict[str, float] | None
+    ) -> dict[str, float] | None:
+        if value is None:
+            return None
+        for field_name, score in value.items():
+            if not (0.0 <= score <= 1.0):
+                raise ValueError(
+                    f"Confidence score for '{field_name}' must be between 0.0 and 1.0."
+                )
+        return value
 
     @field_validator("available_sizes")
     @classmethod

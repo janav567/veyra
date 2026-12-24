@@ -1,17 +1,22 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import (
     AccessibilityFeature,
+    BudgetStatus,
     ClosurePosition,
     ClosureType,
     CompatibilityLevel,
+    DressingStatus,
     FitType,
     GarmentCategory,
     ModificationDifficulty,
+    NecklineType,
+    OpeningType,
     RecommendationChannel,
+    SizeFitStatus,
     StretchLevel,
     UncertaintyLevel,
 )
@@ -35,11 +40,29 @@ class ReferenceGarmentAnalysis(BaseModel):
     stretch: StretchLevel | None = None
     closure_type: ClosureType | None = None
     closure_position: ClosurePosition | None = None
+    opening_type: OpeningType | None = None
+    neckline_type: NecklineType | None = None
+    field_confidence: dict[str, float] | None = None
+    user_confirmed: bool | None = None
     accessibility_features: list[AccessibilityFeature] | None = None
     estimated_measurements_cm: GarmentMeasurementsCm | None = None
     missing_information: list[str] = Field(default_factory=list)
     uncertainty: UncertaintyLevel = UncertaintyLevel.HIGH
     notes: str | None = None
+
+    @field_validator("field_confidence")
+    @classmethod
+    def validate_field_confidence(
+        cls, value: dict[str, float] | None
+    ) -> dict[str, float] | None:
+        if value is None:
+            return None
+        for field_name, score in value.items():
+            if not (0.0 <= score <= 1.0):
+                raise ValueError(
+                    f"Confidence score for '{field_name}' must be between 0.0 and 1.0."
+                )
+        return value
 
 
 class CompatibilityAssessment(BaseModel):
@@ -95,6 +118,12 @@ class GarmentRecommendationItem(BaseModel):
     budget_compatibility: CompatibilityAssessment
     style_compatibility: CompatibilityAssessment
     overall_compatibility: CompatibilityAssessment
+
+    # Additive directional evaluation statuses & flat reasons (Task J1)
+    size_status: SizeFitStatus | None = None
+    dressing_status: DressingStatus | None = None
+    budget_status: BudgetStatus | None = None
+    reasons: list[str] = Field(default_factory=list)
 
     suggested_alterations: list[SuggestedAlteration] = Field(default_factory=list)
     missing_information: list[str] = Field(default_factory=list)

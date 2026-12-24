@@ -80,7 +80,33 @@ SQLite connectivity check.
 - `POST /api/garments` — Create garment with optional initial listings (`GarmentCreate` → `GarmentWithListingsRead`)
 - `GET /api/garments/{id}` — Fetch single garment and its channel listings
 - `POST /api/garments/{id}/listings` — Add retail, resale, or rental listing (`GarmentListingCreate` → `GarmentListingRead`)
-- `GET /api/listings` — Query listings across `retail`, `resale`, `rental`
+- `GET /api/listings` — Query listings across `retail`, `resale`, `rental` (additive `route`: `own` | `preowned` | `rental` | `new`)
+
+**Example `GarmentListingRead` payload (Task J1 — standalone listing example):**
+```json
+{
+  "id": "list-rent-001",
+  "garment_id": "garm-linen-shirt-01",
+  "channel": "rental",
+  "route": "rental",
+  "seller_name": "Rent Loop Example",
+  "listing_url": null,
+  "currency": "INR",
+  "purchase_price_inr": null,
+  "rental_price_inr": "650.00",
+  "rental_duration_days": 4,
+  "security_deposit_inr": "500.00",
+  "condition": "like_new",
+  "size_label": "M",
+  "availability_status": "available",
+  "stock_quantity": 1,
+  "alterations_allowed": false,
+  "is_sample": true,
+  "notes": "Sample rental listing. Permanent alterations are not permitted.",
+  "created_at": "2026-12-24T03:30:00Z",
+  "updated_at": "2026-12-24T03:30:00Z"
+}
+```
 
 **Example `GarmentCreate` payload:**
 ```json
@@ -107,6 +133,15 @@ SQLite connectivity check.
   "fit_type": "relaxed",
   "closure_type": "magnetic",
   "closure_position": "front",
+  "opening_type": "full_front",
+  "neckline_type": "collar",
+  "field_confidence": {
+    "closure_type": 0.96,
+    "opening_type": 0.92,
+    "neckline_type": 0.89,
+    "stretch": 0.74
+  },
+  "user_confirmed": true,
   "accessibility_features": ["magnetic_closure", "front_opening", "one_handed_dressing"],
   "is_adaptive": true,
   "has_tag_free_finish": null,
@@ -139,7 +174,9 @@ SQLite connectivity check.
 
 ---
 
-### 2. User Profiles *(Planned — Developer A)*
+### 2. User Profiles *(Planned — Developer A; Dressing Profile Kept in Browser)*
+
+> **Task J1 Privacy Rule:** Keep the dressing profile in the browser and send it with requests via `RecommendationRequest.inline_profile`. The existing `user_profiles` SQLite table is flagged in `docs/DATA_MODELS.md` and does **not** store `one_handed_dressing`, `limited_grip`, `limited_overhead_reach`, or `implanted_device`.
 
 - `POST /api/profiles` — Create profile (`UserProfileCreate` → `UserProfileRead`)
 - `GET /api/profiles/{id}` — Fetch profile (`UserProfileRead`)
@@ -166,7 +203,11 @@ SQLite connectivity check.
   "avoided_closures": ["hooks"],
   "accessibility_preferences": ["front_opening", "tag_free"],
   "requires_dressing_assistance": null,
-  "dressing_assistance_notes": null
+  "dressing_assistance_notes": null,
+  "one_handed_dressing": true,
+  "limited_grip": true,
+  "limited_overhead_reach": false,
+  "implanted_device": "unknown"
 }
 ```
 
@@ -195,6 +236,94 @@ SQLite connectivity check.
   "max_budget_inr": "3500.00",
   "include_adaptations": true,
   "limit": 10
+}
+```
+
+**Example `GarmentRecommendationItem` Evaluation Payload (Task J1):**
+```json
+{
+  "garment_id": "garm-linen-shirt-01",
+  "listing_id": "list-preowned-002",
+  "wardrobe_item_id": null,
+  "channel": "resale",
+  "title": "Pre-owned Button-Front Cotton Shirt (L)",
+  "recommended_size": "L",
+  "price_inr": "1299.00",
+  "currency": "INR",
+  "is_closest_yes": true,
+  "closest_yes_summary": "Fits chest and shoulder with room to layer and stays under INR 2,000; swapping buttons for easy-grip snaps makes dressing one-handed friendly.",
+  "size_status": "fits",
+  "dressing_status": "needs_change",
+  "budget_status": "within",
+  "reasons": [
+    "Estimated garment chest (106 cm) gives ~10 cm ease over 96 cm body chest.",
+    "Small front buttons conflict with limited_grip=true and one_handed_dressing=true.",
+    "Listing price (INR 1,299) plus estimated alteration (INR 450) stays within INR 2,500 budget.",
+    "implanted_device is unknown, so magnetic closures are NOT recommended until confirmed 'no'."
+  ],
+  "size_compatibility": {
+    "score": 88.0,
+    "level": "strong_match",
+    "is_estimate": true,
+    "explanation": "Estimated garment chest (106 cm) and shoulder (45 cm) align well with relaxed fit preference.",
+    "positive_factors": ["Chest ease within relaxed fit range"],
+    "challenges": [],
+    "missing_information": ["sleeve_length_cm"],
+    "uncertainty": "medium"
+  },
+  "accessibility_compatibility": {
+    "score": 52.0,
+    "level": "needs_adaptation",
+    "is_estimate": true,
+    "explanation": "Full-front opening helps, but small buttons require fine grip; magnets avoided because implanted_device is unknown.",
+    "positive_factors": ["Full-front opening avoids overhead dressing"],
+    "challenges": ["Small front buttons"],
+    "missing_information": ["implanted_device"],
+    "uncertainty": "medium"
+  },
+  "budget_compatibility": {
+    "score": 92.0,
+    "level": "strong_match",
+    "is_estimate": true,
+    "explanation": "INR 1,299 listing + ~INR 450 alteration is within INR 2,500 budget.",
+    "positive_factors": ["Within budget including estimated alteration"],
+    "challenges": [],
+    "missing_information": [],
+    "uncertainty": "low"
+  },
+  "style_compatibility": {
+    "score": 85.0,
+    "level": "strong_match",
+    "is_estimate": true,
+    "explanation": "Matches reference collared minimal silhouette and neutral palette.",
+    "positive_factors": ["Matching collar neckline and minimal silhouette"],
+    "challenges": [],
+    "missing_information": [],
+    "uncertainty": "low"
+  },
+  "overall_compatibility": {
+    "score": 79.0,
+    "level": "needs_adaptation",
+    "is_estimate": true,
+    "explanation": "Strong pre-owned match that becomes easy to dress with a simple fastening change.",
+    "positive_factors": ["Fits measurements", "Within budget", "Full-front opening"],
+    "challenges": ["Button fastening needs adaptation"],
+    "missing_information": ["sleeve_length_cm", "implanted_device"],
+    "uncertainty": "medium"
+  },
+  "suggested_alterations": [
+    {
+      "title": "Replace buttons with larger easy-grip snaps or Velcro",
+      "description": "Avoid magnetic snaps until implanted_device is confirmed 'no'. Keep outer buttons decorative for original look.",
+      "difficulty": "moderate",
+      "estimated_cost_inr": "450.00",
+      "relevant_measurements_cm": { "placket_length_cm": 58.0 },
+      "requires_tailor_review": true
+    }
+  ],
+  "missing_information": ["sleeve_length_cm", "implanted_device"],
+  "uncertainty": "medium",
+  "disclaimer": "Compatibility scores and fit notes are AI/rule-based estimates based on available data and are not a guarantee of physical fit or comfort."
 }
 ```
 
@@ -321,6 +450,8 @@ SQLite connectivity check.
   "garment_image_ref": "catalogue/linen-shirt-01.jpg",
   "garment_id": "garm-789",
   "generated_image_ref": "results/tryon-001.png",
+  "saved_result_path": "backend/data/try_on/tryon-001.png",
+  "cache_key": "sha256:person001_garm789_v1",
   "provider_status_note": null,
   "error": null,
   "created_at": "2026-12-23T18:00:00Z",

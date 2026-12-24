@@ -2,6 +2,7 @@ import logging
 from typing import Any
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -63,7 +64,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             content=_error_payload(
                 "validation_error",
                 "Request validation failed.",
-                exc.errors(),
+                jsonable_encoder(exc.errors()),
             ),
         )
 

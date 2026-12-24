@@ -26,6 +26,9 @@ from app.models.enums import (
     FitType,
     GarmentCategory,
     GarmentCondition,
+    ListingRoute,
+    NecklineType,
+    OpeningType,
     StretchLevel,
 )
 
@@ -83,6 +86,17 @@ class Garment(Base):
     closure_position: Mapped[ClosurePosition | None] = mapped_column(
         SAEnum(ClosurePosition, native_enum=False, length=30), nullable=True
     )
+    opening_type: Mapped[OpeningType | None] = mapped_column(
+        SAEnum(OpeningType, native_enum=False, length=30), nullable=True
+    )
+    neckline_type: Mapped[NecklineType | None] = mapped_column(
+        SAEnum(NecklineType, native_enum=False, length=30), nullable=True
+    )
+    # Per-field confidence scores in [0.0, 1.0] (None = not assessed/unknown)
+    field_confidence: Mapped[dict[str, float] | None] = mapped_column(
+        JSON, nullable=True
+    )
+    user_confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     # Accessibility attributes (None = not assessed/unknown, False/[] = confirmed absent)
     accessibility_features: Mapped[list[str] | None] = mapped_column(
@@ -145,6 +159,14 @@ class GarmentListing(Base):
         nullable=False,
         index=True,
     )
+    # Additive route aligned with user-facing pathways (own/preowned/rental/new)
+    route: Mapped[ListingRoute | None] = mapped_column(
+        SAEnum(ListingRoute, native_enum=False, length=20),
+        nullable=True,
+        index=True,
+    )
+    alterations_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    is_sample: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     seller_name: Mapped[str | None] = mapped_column(String(140), nullable=True)
     listing_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
 

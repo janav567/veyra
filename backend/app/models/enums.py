@@ -133,3 +133,65 @@ class ModificationDifficulty(StrEnum):
     MODERATE = "moderate"
     COMPLEX = "complex"
     PROFESSIONAL_ONLY = "professional_only"
+
+
+# --- Additive enums (Task J1) ---
+
+
+class ImplantedDeviceStatus(StrEnum):
+    YES = "yes"
+    NO = "no"
+    UNKNOWN = "unknown"
+
+
+class ListingRoute(StrEnum):
+    OWN = "own"
+    PREOWNED = "preowned"
+    RENTAL = "rental"
+    NEW = "new"
+
+
+class OpeningType(StrEnum):
+    FULL_FRONT = "full_front"
+    PARTIAL_FRONT = "partial_front"
+    FULL_BACK = "full_back"
+    PARTIAL_BACK = "partial_back"
+    SIDE = "side"
+    WRAP = "wrap"
+    PULLOVER = "pullover"
+    NONE = "none"
+    OTHER = "other"
+
+
+class NecklineType(StrEnum):
+    CREW = "crew"
+    V_NECK = "v_neck"
+    SCOOP = "scoop"
+    BOAT = "boat"
+    COLLAR = "collar"
+    MOCK_NECK = "mock_neck"
+    TURTLENECK = "turtleneck"
+    SQUARE = "square"
+    WRAP = "wrap"
+    OFF_SHOULDER = "off_shoulder"
+    OTHER = "other"
+
+
+class SizeFitStatus(StrEnum):
+    FITS = "fits"
+    TIGHT = "tight"
+    LOOSE = "loose"
+    UNKNOWN = "unknown"
+
+
+class DressingStatus(StrEnum):
+    EASY = "easy"
+    NEEDS_CHANGE = "needs_change"
+    BLOCKED = "blocked"
+    UNKNOWN = "unknown"
+
+
+class BudgetStatus(StrEnum):
+    WITHIN = "within"
+    OVER = "over"
+    UNKNOWN = "unknown"

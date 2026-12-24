@@ -15,15 +15,22 @@ from app.database.init_db import (
 from app.models import Garment, GarmentListing, UserProfile, WardrobeItem
 from app.models.enums import (
     AccessibilityFeature,
+    BudgetStatus,
     ChannelType,
     ClosurePosition,
     ClosureType,
     CompatibilityLevel,
+    DressingStatus,
     FitType,
     GarmentCategory,
     GarmentCondition,
+    ImplantedDeviceStatus,
+    ListingRoute,
     ModificationDifficulty,
+    NecklineType,
+    OpeningType,
     RecommendationChannel,
+    SizeFitStatus,
     StretchLevel,
     TryOnStatus,
     UncertaintyLevel,
@@ -363,3 +370,113 @@ def test_try_on_and_tailor_card_contracts() -> None:
     )
     assert card.requires_professional_review is True
     assert card.estimated_total_cost_min_inr is None
+
+
+def test_j1_additive_fields_and_browser_only_profile_policy() -> None:
+    # Browser-only dressing profile fields default safely to unknown/None
+    profile = UserProfileCreate()
+    assert profile.one_handed_dressing is None
+    assert profile.limited_grip is None
+    assert profile.limited_overhead_reach is None
+    assert profile.implanted_device == ImplantedDeviceStatus.UNKNOWN
+
+    # Valid explicit implanted_device values
+    profile_yes = UserProfileCreate(
+        one_handed_dressing=True,
+        limited_grip=True,
+        limited_overhead_reach=False,
+        implanted_device=ImplantedDeviceStatus.YES,
+    )
+    assert profile_yes.implanted_device == "yes"
+
+    # Invalid implanted_device rejected
+    with pytest.raises(ValidationError):
+        UserProfileCreate.model_validate({"implanted_device": "maybe"})
+
+    # Ensure sensitive J1 dressing fields were NOT added to the SQLite UserProfile model
+    db_columns = set(UserProfile.__table__.columns.keys())
+    for browser_only_field in (
+        "one_handed_dressing",
+        "limited_grip",
+        "limited_overhead_reach",
+        "implanted_device",
+    ):
+        assert browser_only_field not in db_columns
+
+    # Garment additive fields + field_confidence bounds
+    garment = GarmentCreate(
+        name="Collared Cotton Shirt",
+        category=GarmentCategory.SHIRT,
+        opening_type=OpeningType.FULL_FRONT,
+        neckline_type=NecklineType.COLLAR,
+        field_confidence={"opening_type": 0.92, "neckline_type": 0.85},
+        user_confirmed=True,
+    )
+    assert garment.opening_type == OpeningType.FULL_FRONT
+    assert garment.field_confidence["opening_type"] == 0.92
+    with pytest.raises(ValidationError):
+        GarmentCreate(
+            name="Bad Confidence",
+            category=GarmentCategory.SHIRT,
+            field_confidence={"opening_type": 1.5},
+        )
+
+    # Listing additive fields: route, alterations_allowed, is_sample
+    listing = GarmentListingBase(
+        channel=ChannelType.RENTAL,
+        route=ListingRoute.RENTAL,
+        rental_price_inr=Decimal("650.00"),
+        security_deposit_inr=Decimal("500.00"),
+        alterations_allowed=False,
+        is_sample=True,
+    )
+    assert listing.route == ListingRoute.RENTAL
+    assert listing.alterations_allowed is False
+    assert listing.is_sample is True
+
+    # Evaluation directional statuses + reasons
+    unknown_eval = CompatibilityAssessment(
+        score=None,
+        level=CompatibilityLevel.INSUFFICIENT_DATA,
+        explanation="Missing data.",
+    )
+    rec = GarmentRecommendationItem(
+        channel=RecommendationChannel.RESALE,
+        title="Sample Shirt",
+        size_compatibility=unknown_eval,
+        accessibility_compatibility=unknown_eval,
+        budget_compatibility=unknown_eval,
+        style_compatibility=unknown_eval,
+        overall_compatibility=unknown_eval,
+        size_status=SizeFitStatus.FITS,
+        dressing_status=DressingStatus.BLOCKED,
+        budget_status=BudgetStatus.WITHIN,
+        reasons=["Magnetic closure blocked because implanted_device is yes."],
+    )
+    assert rec.size_status == "fits"
+    assert rec.dressing_status == "blocked"
+    assert rec.budget_status == "within"
+    assert len(rec.reasons) == 1
+
+    # Try-on cache_key and saved_result_path
+    now = datetime.now(timezone.utc)
+    req = TryOnRequest(
+        person_image_ref="uploads/p.jpg",
+        garment_image_ref="catalogue/g.jpg",
+        consent_confirmed=True,
+        adult_confirmation=True,
+        cache_key="sha256:abc123",
+    )
+    resp = TryOnResponse(
+        job_id="j1",
+        status=TryOnStatus.COMPLETED,
+        person_image_ref=req.person_image_ref,
+        garment_image_ref=req.garment_image_ref,
+        cache_key=req.cache_key,
+        generated_image_ref="results/j1.png",
+        saved_result_path="backend/data/try_on/j1.png",
+        created_at=now,
+        updated_at=now,
+    )
+    assert resp.cache_key == "sha256:abc123"
+    assert resp.saved_result_path == "backend/data/try_on/j1.png"

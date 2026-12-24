@@ -27,6 +27,7 @@ class TryOnRequest(BaseModel):
     consent_confirmed: bool
     adult_confirmation: bool
     consent_timestamp: datetime | None = None
+    cache_key: str | None = Field(default=None, min_length=1, max_length=256)
 
     @model_validator(mode="after")
     def validate_consent(self) -> "TryOnRequest":
@@ -50,6 +51,8 @@ class TryOnResponse(BaseModel):
     garment_image_ref: str
     garment_id: str | None = None
     generated_image_ref: str | None = None
+    saved_result_path: str | None = Field(default=None, max_length=500)
+    cache_key: str | None = Field(default=None, max_length=256)
     provider_status_note: str | None = None
     error: TryOnError | None = None
     created_at: datetime
