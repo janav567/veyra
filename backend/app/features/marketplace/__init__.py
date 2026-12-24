@@ -1,4 +1,15 @@
-"""Marketplace module covering retail, resale, and rental channels.
+"""Marketplace feature module (retail, resale, and rental listings)."""
 
-Schemas, models, routes, and services will be added starting in Task T4.
-"""
+from app.features.marketplace.schemas import ListingWithGarmentRead
+from app.features.marketplace.service import (
+    get_listing_by_id,
+    list_listings,
+    resolve_sample_image_file,
+)
+
+__all__ = [
+    "ListingWithGarmentRead",
+    "get_listing_by_id",
+    "list_listings",
+    "resolve_sample_image_file",
+]

@@ -4,57 +4,44 @@ export const ROUTES = {
   shop: "/shop",
   resale: "/resale",
   rental: "/rental",
-  adapt: "/adapt",
-  wardrobe: "/wardrobe",
   profile: "/profile",
   tryOn: "/try-on",
   compare: "/compare",
-  productDetail: (id = ":id") => `/product/${id}`,
   status: "/status",
 };
 
 export const PRIMARY_NAV_LINKS = [
-  { label: "Discover", to: ROUTES.discover },
-  { label: "Shop", to: ROUTES.shop },
-  { label: "Resale", to: ROUTES.resale },
-  { label: "Rental", to: ROUTES.rental },
-  { label: "Adapt", to: ROUTES.adapt },
-];
-
-export const UTILITY_NAV_LINKS = [
-  { label: "Try-On", to: ROUTES.tryOn },
-  { label: "Compare", to: ROUTES.compare },
-  { label: "Wardrobe", to: ROUTES.wardrobe },
   { label: "Profile", to: ROUTES.profile },
+  { label: "Discover", to: ROUTES.discover },
+  { label: "Compare", to: ROUTES.compare },
+  { label: "Try-On", to: ROUTES.tryOn },
 ];
 
-export const ALL_NAV_LINKS = [...PRIMARY_NAV_LINKS, ...UTILITY_NAV_LINKS];
+export const UTILITY_NAV_LINKS = [];
+
+export const ALL_NAV_LINKS = [...PRIMARY_NAV_LINKS];
 
 export const FOOTER_SECTIONS = [
   {
-    heading: "Circular Channels",
+    heading: "Core Journey",
     links: [
-      { label: "Retail", to: ROUTES.shop },
-      { label: "Resale", to: ROUTES.resale },
-      { label: "Rental", to: ROUTES.rental },
-      { label: "Adapt & Alter", to: ROUTES.adapt },
+      { label: "1. Dressing Profile", to: ROUTES.profile },
+      { label: "2. Discover Board", to: ROUTES.discover },
+      { label: "3. Compare & Tailor Card", to: ROUTES.compare },
+      { label: "4. Virtual Try-On", to: ROUTES.tryOn },
     ],
   },
   {
-    heading: "Intelligence Studio",
+    heading: "Filtered Routes",
     links: [
-      { label: "AI Discovery", to: ROUTES.discover },
-      { label: "Virtual Try-On", to: ROUTES.tryOn },
-      { label: "Compare Garments", to: ROUTES.compare },
-      { label: "Sample Product", to: ROUTES.productDetail("sample-01") },
+      { label: "Own Wardrobe", to: `${ROUTES.discover}?route=own` },
+      { label: "Pre-owned (Resale)", to: `${ROUTES.discover}?route=preowned` },
+      { label: "Rental", to: `${ROUTES.discover}?route=rental` },
+      { label: "New (Retail)", to: `${ROUTES.discover}?route=new` },
     ],
   },
   {
-    heading: "Personal",
-    links: [
-      { label: "Wardrobe", to: ROUTES.wardrobe },
-      { label: "Fashion Profile", to: ROUTES.profile },
-      { label: "System Status", to: ROUTES.status },
-    ],
+    heading: "System",
+    links: [{ label: "API Status", to: ROUTES.status }],
   },
 ];

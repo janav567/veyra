@@ -1,16 +1,10 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "../components/layout";
 import { ROUTES } from "../config/navigation";
-import { AdaptPage } from "../features/adaptation";
 import { DiscoverPage } from "../features/discovery";
-import {
-  ComparePage,
-  MarketplacePage,
-  ProductDetailPage,
-} from "../features/marketplace";
+import { ComparePage } from "../features/marketplace";
 import { ProfilePage } from "../features/profile";
 import { TryOnPage } from "../features/try-on";
-import { WardrobePage } from "../features/wardrobe";
 import HomePage from "../pages/HomePage";
 import NotFoundPage from "../pages/NotFoundPage";
 import StatusPage from "../pages/StatusPage";
@@ -23,22 +17,34 @@ export function AppRoutes() {
         <Route path={ROUTES.discover} element={<DiscoverPage />} />
         <Route
           path={ROUTES.shop}
-          element={<MarketplacePage channel="shop" />}
+          element={<Navigate to={`${ROUTES.discover}?route=new`} replace />}
         />
         <Route
           path={ROUTES.resale}
-          element={<MarketplacePage channel="resale" />}
+          element={
+            <Navigate to={`${ROUTES.discover}?route=preowned`} replace />
+          }
         />
         <Route
           path={ROUTES.rental}
-          element={<MarketplacePage channel="rental" />}
+          element={<Navigate to={`${ROUTES.discover}?route=rental`} replace />}
         />
-        <Route path={ROUTES.adapt} element={<AdaptPage />} />
-        <Route path={ROUTES.wardrobe} element={<WardrobePage />} />
+        {/* Hide unfinished pages by redirecting to the main results board */}
+        <Route
+          path="/adapt"
+          element={<Navigate to={ROUTES.discover} replace />}
+        />
+        <Route
+          path="/wardrobe"
+          element={<Navigate to={ROUTES.discover} replace />}
+        />
+        <Route
+          path="/product/:id"
+          element={<Navigate to={ROUTES.discover} replace />}
+        />
         <Route path={ROUTES.profile} element={<ProfilePage />} />
         <Route path={ROUTES.tryOn} element={<TryOnPage />} />
         <Route path={ROUTES.compare} element={<ComparePage />} />
-        <Route path="/product/:id" element={<ProductDetailPage />} />
         <Route path={ROUTES.status} element={<StatusPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

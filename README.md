@@ -191,6 +191,30 @@ You can walk through the entire journey **Profile -> Upload -> Confirm -> Result
 - **Expiring links:** Clothsy `resultUrl` links expire after 24 hours, so the backend downloads raw bytes immediately (preserving Clothsy's XMP AI content label) and serves them from gitignored local storage.
 - **Preview vs. fit:** Every try-on result is labelled *"AI-generated appearance preview, not a fit check"*. For alterations, any preview shows the **original garment** and is only valid if the change is hidden. Use the deterministic J2 evaluator for fit, dressing ease, and budget.
 
+## One-Host Deployment
+
+FastAPI serves the built React app (`frontend/dist/`), seeds the 20 sample garments on startup (safe across ephemeral disk wipes using committed `sample-images/` placeholders), and handles browser refreshes on client routes.
+
+1. **Build command:**
+   ```bash
+   cd frontend && npm ci && npm run build && cd ../backend && pip install -r requirements.txt
+   ```
+2. **Start command:**
+   ```bash
+   cd backend && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
+   ```
+3. **Environment variables on your host:**
+   - `ENVIRONMENT=production`
+   - `MOCK_TRYON=true` (or `false` if using live Clothsy credits)
+   - `GEMINI_API_KEY` (optional; manual entry fallback when omitted)
+   - `CLOTHSY_API_KEY` (required only when `MOCK_TRYON=false`)
+   - `TRYON_DAILY_LIMIT=20`, `TRYON_VISITOR_DAILY_LIMIT=5`
+
+### Actions Requiring Your Account
+- **Hosting provider account** (e.g., Render, Railway, Fly.io): create the web service and set the secret env vars above.
+- **Google AI Studio account** (optional): generate `GEMINI_API_KEY` for live garment photo analysis.
+- **Clothsy AI account** (optional, when `MOCK_TRYON=false`): generate `CLOTHSY_API_KEY` and manage credits.
+
 ## Privacy and Responsible Use
 
 - Only use photos of adults who have given consent.

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Badge,
   Button,
@@ -19,6 +19,7 @@ import {
   toEvaluationProfilePayload,
 } from "../profile/profileStorage";
 import {
+  fetchListingById,
   rankRecommendations,
   resolveApiUrl,
   submitTryOn,
@@ -268,7 +269,67 @@ function OptionTryOnPanel({ item, hasAlterations, onClose }) {
   );
 }
 
+function toCandidateInput(listingRow) {
+  const g = listingRow.garment || {};
+  return {
+    id: listingRow.id,
+    garment: {
+      name: g.name,
+      description: g.description ?? null,
+      category: g.category,
+      brand: g.brand ?? null,
+      images: g.images ?? null,
+      colour: g.colour ?? null,
+      material: g.material ?? null,
+      style: g.style ?? null,
+      occasion: g.occasion ?? null,
+      available_sizes: g.available_sizes ?? null,
+      measurements_cm: g.measurements_cm ?? null,
+      stretch: g.stretch ?? null,
+      fit_type: g.fit_type ?? null,
+      closure_type: g.closure_type ?? null,
+      closure_position: g.closure_position ?? null,
+      opening_type: g.opening_type ?? null,
+      neckline_type: g.neckline_type ?? null,
+      field_confidence: g.field_confidence ?? null,
+      user_confirmed: g.user_confirmed ?? null,
+      accessibility_features: g.accessibility_features ?? null,
+      is_adaptive: g.is_adaptive ?? null,
+      has_tag_free_finish: g.has_tag_free_finish ?? null,
+      is_seated_fit_friendly: g.is_seated_fit_friendly ?? null,
+    },
+    listing: {
+      channel: listingRow.channel,
+      route: listingRow.route ?? null,
+      alterations_allowed: listingRow.alterations_allowed ?? null,
+      is_sample: Boolean(listingRow.is_sample),
+      seller_name: listingRow.seller_name ?? null,
+      listing_url: listingRow.listing_url ?? null,
+      currency: listingRow.currency || "INR",
+      purchase_price_inr: listingRow.purchase_price_inr ?? null,
+      rental_price_inr: listingRow.rental_price_inr ?? null,
+      rental_duration_days: listingRow.rental_duration_days ?? null,
+      security_deposit_inr: listingRow.security_deposit_inr ?? null,
+      condition: listingRow.condition ?? null,
+      size_label: listingRow.size_label ?? null,
+      availability_status: listingRow.availability_status || "available",
+      stock_quantity: listingRow.stock_quantity ?? null,
+      notes: listingRow.notes ?? null,
+    },
+  };
+}
+
 export default function ComparePage() {
+  const [searchParams] = useSearchParams();
+  const requestedIds = useMemo(() => {
+    const raw = searchParams.get("ids") || "";
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, MAX_COMPARE_OPTIONS);
+  }, [searchParams]);
+
   const [reference, setReference] = useState({
     category: "shirt",
     colour: "ivory",
@@ -290,6 +351,14 @@ export default function ComparePage() {
       setError("");
       try {
         const profilePayload = toEvaluationProfilePayload(loadProfileFromStorage());
+        let candidates = null;
+        if (requestedIds.length > 0) {
+          const fetched = await Promise.all(
+            requestedIds.map((id) => fetchListingById(id, signal))
+          );
+          candidates = fetched.map(toCandidateInput);
+        }
+
         const data = await rankRecommendations(
           {
             profile: profilePayload,
@@ -298,6 +367,7 @@ export default function ComparePage() {
               colour: refInput.colour.trim() || null,
               neckline_type: refInput.neckline_type || null,
             },
+            candidates,
             limit: 10,
           },
           signal
@@ -317,7 +387,7 @@ export default function ComparePage() {
         setLoading(false);
       }
     },
-    []
+    [requestedIds]
   );
 
   useEffect(() => {

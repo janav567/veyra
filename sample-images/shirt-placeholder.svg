@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750" viewBox="0 0 600 750" role="img" aria-label="Sample shirt placeholder">
+  <rect width="600" height="750" fill="#f9f7f2"/>
+  <rect x="40" y="40" width="520" height="670" rx="24" fill="#ffffff" stroke="#d9d0c1" stroke-width="2"/>
+  <path d="M210 170 L260 140 L300 175 L340 140 L390 170 L460 230 L420 290 L385 260 L385 520 L215 520 L215 260 L180 290 L140 230 Z" fill="#ece7dc" stroke="#344b39" stroke-width="3" stroke-linejoin="round"/>
+  <line x1="300" y1="175" x2="300" y2="520" stroke="#344b39" stroke-width="2" stroke-dasharray="6 6"/>
+  <text x="300" y="600" text-anchor="middle" font-family="Georgia, serif" font-size="26" fill="#242a24">Sample Shirt</text>
+  <text x="300" y="636" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#535a53">Placeholder image (sample-images/shirt-placeholder.svg)</text>
+</svg>
