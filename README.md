@@ -4,7 +4,7 @@ An inclusive and sustainable AI fashion platform built for **HackTheFashion Glob
 
 Veyra connects retail, resale, rental, adaptive clothing, and inclusive sizing through one central intelligence engine. Its core USP, **"The Closest Yes"**, explains what could make a garment suitable instead of simply rejecting it.
 
-> **Current Status:** Task T4 (Shared Data Schemas & API Contracts) — SQLAlchemy models (`garments`, `garment_listings`, `user_profiles`, `wardrobe_items`, `schema_versions`), Pydantic validation schemas, recommendation/try-on/tailor-card contracts, and shared docs in `docs/DATA_MODELS.md` and `docs/API_CONTRACTS.md`.
+> **Current Status:** Tasks J1–J6 — Deterministic upper-body garment evaluation (`POST /api/evaluate`), Gemini vision attribute extraction with manual fallback (`POST /api/analysis/garment`), browser-only `localStorage` dressing profile (`/profile`), upload/confirm/evaluate journey (`/discover`), Clothsy AI backend-only virtual try-on (`/try-on`, `MOCK_TRYON` + caching + caps), and ranking/comparison/tailor cards (`/compare`).
 
 ## Documentation
 
@@ -155,6 +155,41 @@ Open `http://localhost:5173` to see **VEYRA — Fashion Without Barriers** and t
 cd frontend
 npm run build
 ```
+
+## Environment Variables
+
+See `.env.example` for all supported variables. Copy to `backend/.env` for backend settings and `frontend/.env` for public `VITE_*` variables only:
+
+| Variable | Side | Default | Purpose |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Backend only | Unset | Optional Gemini API key for `/api/analysis/garment`. Falls back to manual entry when unset. |
+| `GEMINI_MODEL` | Backend only | `gemini-2.5-flash` | Gemini model name for photo attribute detection. |
+| `CLOTHSY_API_KEY` | Backend only | Unset | Clothsy AI API key. Never exposed to the browser or logged. |
+| `CLOTHSY_API_BASE_URL` | Backend only | `https://api.clothsyai.fabricvton.com/api/v1` | Clothsy AI REST base URL. |
+| `CLOTHSY_POLL_INTERVAL_SECONDS` | Backend only | `2.5` | Poll interval (seconds) for `GET /tryons/{id}`. |
+| `CLOTHSY_POLL_TIMEOUT_SECONDS` | Backend only | `90` | Maximum poll duration before timing out. |
+| `MOCK_TRYON` | Backend only | `false` (`true` in `.env.example`) | Returns clearly labelled mock SVG previews without calling Clothsy or spending credits. |
+| `TRYON_DAILY_LIMIT` | Backend only | `20` | Global daily cap on live Clothsy calls (cache hits and mock mode do not count). |
+| `TRYON_VISITOR_DAILY_LIMIT` | Backend only | `5` | Per-visitor daily cap on live Clothsy calls. |
+| `TRYON_STORAGE_DIR` | Backend only | `./data/try_on` | Gitignored folder for cached uploads, downloaded results, and usage counters. |
+| `VITE_API_BASE_URL` | Frontend | `http://localhost:8000` | Public backend base URL. |
+
+## Sample Journey (No API Keys or Credits Needed)
+
+You can walk through the entire journey **Profile -> Upload -> Confirm -> Results -> Compare -> Tailor Card** with zero API keys and zero Clothsy credits:
+
+1. Open `/profile`, enter optional measurements, dressing needs, implanted device status, and budget, and save to browser `localStorage`.
+2. Open `/discover`, click **Load Sample Garment (No API Key)** (or upload a photo without `GEMINI_API_KEY` to use manual entry).
+3. Review/edit the attributes, check `user_confirmed`, and run **Evaluate Garment** (`POST /api/evaluate`).
+4. Click **Compare Options & Tailor Card** to open `/compare`, compare up to 3 sample listings against your reference, open a **Tailor Card** (Copy / Download `.txt`), and optionally click **View Saved Sample Preview (0 credits)** or run `MOCK_TRYON=true` previews.
+
+## Clothsy AI Usage & Limitations
+
+- **Server-side only:** `CLOTHSY_API_KEY` is read strictly on the backend and is never sent to the browser or logged.
+- **Image requirements:** JPEG or PNG only, max 4 MB per image. Person photos must clearly show one consenting adult (explicit checkbox required).
+- **Idempotency & caching:** Create requests send an `Idempotency-Key` and `consent: true`. Results are cached by SHA-256 hash of `(person_image, garment_image, normalized_title)` so repeats spend 0 credits.
+- **Expiring links:** Clothsy `resultUrl` links expire after 24 hours, so the backend downloads raw bytes immediately (preserving Clothsy's XMP AI content label) and serves them from gitignored local storage.
+- **Preview vs. fit:** Every try-on result is labelled *"AI-generated appearance preview, not a fit check"*. For alterations, any preview shows the **original garment** and is only valid if the change is hidden. Use the deterministic J2 evaluator for fit, dressing ease, and budget.
 
 ## Privacy and Responsible Use
 

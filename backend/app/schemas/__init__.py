@@ -1,5 +1,10 @@
 """Shared Pydantic request/response schemas and API contracts."""
 
+from app.schemas.analysis import (
+    GarmentAnalysisRequest,
+    GarmentAnalysisResponse,
+    MAX_GARMENT_IMAGE_BYTES,
+)
 from app.schemas.common import (
     BodyMeasurementsCm,
     ESTIMATED_FIT_DISCLAIMER,
@@ -33,6 +38,13 @@ from app.schemas.profile import (
     UserProfileRead,
     UserProfileUpdate,
 )
+from app.schemas.ranking import (
+    ALTERATION_PREVIEW_NOTICE,
+    CandidateListingInput,
+    RankedListingItem,
+    RankingRequest,
+    RankingResponse,
+)
 from app.schemas.recommendation import (
     CompatibilityAssessment,
     GarmentRecommendationItem,
@@ -48,6 +60,12 @@ from app.schemas.tailor_card import (
     TailorModificationItem,
 )
 from app.schemas.try_on import TryOnError, TryOnRequest, TryOnResponse
+from app.schemas.try_on_api import (
+    AI_TRYON_PREVIEW_LABEL,
+    TryOnConfigResponse,
+    TryOnResultResponse,
+    TryOnUploadRequest,
+)
 from app.schemas.wardrobe import (
     WardrobeItemBase,
     WardrobeItemCreate,
@@ -56,7 +74,11 @@ from app.schemas.wardrobe import (
 )
 
 __all__ = [
+    "AI_TRYON_PREVIEW_LABEL",
+    "ALTERATION_PREVIEW_NOTICE",
     "BodyMeasurementsCm",
+    "BudgetEvaluation",
+    "CandidateListingInput",
     "BudgetEvaluation",
     "CompatibilityAssessment",
     "DatabaseHealthResponse",
@@ -67,6 +89,8 @@ __all__ = [
     "ErrorResponse",
     "EvaluationRequest",
     "EvaluationResponse",
+    "GarmentAnalysisRequest",
+    "GarmentAnalysisResponse",
     "GarmentBase",
     "GarmentCreate",
     "GarmentListingBase",
@@ -78,7 +102,11 @@ __all__ = [
     "GarmentWithListingsRead",
     "HealthResponse",
     "ImageReference",
+    "MAX_GARMENT_IMAGE_BYTES",
     "OriginalGarmentRef",
+    "RankedListingItem",
+    "RankingRequest",
+    "RankingResponse",
     "RecommendationRequest",
     "RecommendationResponse",
     "ReferenceGarmentAnalysis",
@@ -88,9 +116,12 @@ __all__ = [
     "TailorCardCreateRequest",
     "TailorCardRead",
     "TailorModificationItem",
+    "TryOnConfigResponse",
     "TryOnError",
     "TryOnRequest",
     "TryOnResponse",
+    "TryOnResultResponse",
+    "TryOnUploadRequest",
     "UserProfileBase",
     "UserProfileCreate",
     "UserProfileRead",

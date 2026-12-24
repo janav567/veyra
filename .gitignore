@@ -16,6 +16,10 @@ venv/
 
 # SQLite database files & generated data
 backend/data/
+uploads/
+results/
+backend/uploads/
+backend/results/
 *.db
 *.db-shm
 *.db-wal

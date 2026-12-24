@@ -28,8 +28,10 @@ export const API_ENDPOINTS = {
   wardrobe: "/api/wardrobe",
   wardrobeById: (id) => `/api/wardrobe/${encodeURIComponent(id)}`,
 
-  // Planned — AI Intelligence & Try-On (Developer A)
+  // Implemented — AI Intelligence & Evaluation (Developer A)
   analyzeGarment: "/api/analysis/garment",
+  evaluate: "/api/evaluate",
+  rankRecommendations: "/api/recommendations/rank",
   recommendations: "/api/recommendations",
   tryOnJobs: "/api/try-on",
   tryOnJobById: (jobId) => `/api/try-on/${encodeURIComponent(jobId)}`,

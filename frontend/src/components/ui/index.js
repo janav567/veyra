@@ -11,4 +11,5 @@ export {
   UploadIcon,
 } from "./Icons";
 export { LoadingState } from "./LoadingState";
+export { OptionGroup } from "./OptionGroup";
 export { PageHeader } from "./PageHeader";

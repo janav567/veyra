@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="960" viewBox="0 0 768 960" role="img" aria-label="Sample preview — AI-generated appearance preview, not a fit check">
+  <rect width="768" height="960" fill="#f9f7f2"/>
+  <rect x="36" y="36" width="696" height="888" rx="28" fill="#ffffff" stroke="#d9d0c1" stroke-width="2"/>
+  <rect x="124" y="96" width="520" height="56" rx="28" fill="#ece7dc" stroke="#344b39" stroke-width="1.5"/>
+  <text x="384" y="131" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="19" font-weight="700" fill="#344b39">SAVED SAMPLE PREVIEW — NO CREDITS USED</text>
+  <rect x="194" y="210" width="380" height="440" rx="24" fill="#f9f7f2" stroke="#344b39" stroke-width="2" stroke-dasharray="10 8"/>
+  <text x="384" y="395" text-anchor="middle" font-family="Georgia, serif" font-size="26" fill="#242a24">Sample Garment Preview</text>
+  <text x="384" y="440" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="17" fill="#535a53">Static saved sample image</text>
+  <text x="384" y="472" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" fill="#535a53">(No Gemini or Clothsy API key required)</text>
+  <text x="384" y="742" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="600" fill="#344b39">AI-generated appearance preview, not a fit check</text>
+  <text x="384" y="788" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" fill="#535a53">Alteration preview shows the original garment; only valid if change is hidden.</text>
+</svg>
