@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Button, Card } from "../../components/ui";
+import { Badge, Button } from "../../components/ui";
 
 const ALTERATION_PREVIEW_NOTICE =
   "Alteration preview shows the original garment; it is only valid if the change is hidden.";
@@ -103,17 +103,24 @@ export function TailorCard({ item, implantedDevice = "unknown", onClose }) {
   }
 
   return (
-    <Card className="border-forest/40 bg-ivory/70 space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section
+      aria-label="Tailor Card Pattern Sheet"
+      className="rounded-2xl border-2 border-dashed border-forest/45 bg-ivory p-6 sm:p-8 space-y-6"
+    >
+      {/* Pattern sheet header */}
+      <div className="stitch-line-bottom pb-5 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Badge tone="accent">Tailor Card</Badge>
-          <h3 className="mt-2 font-serif text-2xl font-normal text-charcoal">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge swingTag tone="accent">
+              Tailor Pattern Sheet
+            </Badge>
+            <span className="text-xs text-charcoal-muted">
+              Cut &amp; alteration guide
+            </span>
+          </div>
+          <h3 className="mt-2.5 font-serif text-2xl sm:text-3xl font-normal text-charcoal">
             {item.garment.name}
           </h3>
-          <p className="text-sm text-charcoal-muted">
-            Size: {item.listing.size_label || "Not specified"} · Channel:{" "}
-            {item.listing.channel}
-          </p>
         </div>
         {onClose && (
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
@@ -122,18 +129,52 @@ export function TailorCard({ item, implantedDevice = "unknown", onClose }) {
         )}
       </div>
 
-      <div className="space-y-2">
-        <p className="text-xs font-medium uppercase tracking-wider text-charcoal">
-          Change needed
-        </p>
+      {/* Pattern spec strip */}
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 text-sm">
+        <div>
+          <dt className="text-xs text-charcoal-muted">Size label</dt>
+          <dd className="mt-0.5 font-medium text-charcoal">
+            {item.listing.size_label || "Not specified"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-charcoal-muted">Route</dt>
+          <dd className="mt-0.5 font-medium capitalize text-charcoal">
+            {(item.listing.route || item.listing.channel || "").replace(
+              /_/g,
+              " "
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-charcoal-muted">Changes</dt>
+          <dd className="mt-0.5 font-medium text-charcoal">
+            {alterations.length}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-charcoal-muted">Sample total cost</dt>
+          <dd className="mt-0.5 font-semibold text-forest">
+            {formatInr(totalSampleCost)}
+          </dd>
+        </div>
+      </dl>
+
+      {/* Changes needed */}
+      <div className="stitch-line pt-5 space-y-3">
+        <h4 className="text-sm font-medium text-charcoal">
+          Changes needed
+        </h4>
         <ul className="space-y-2.5">
           {alterations.map((alt, idx) => (
             <li
               key={`${alt.title}-${idx}`}
-              className="rounded-xl border border-sand bg-surface p-3.5 text-sm"
+              className="rounded-xl border border-sand bg-surface p-4 text-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="text-charcoal">{alt.title}</strong>
+                <strong className="text-charcoal">
+                  {idx + 1}. {alt.title}
+                </strong>
                 <span className="font-medium text-forest">
                   {formatInr(alt.estimated_cost_inr)}
                 </span>
@@ -147,10 +188,9 @@ export function TailorCard({ item, implantedDevice = "unknown", onClose }) {
         </ul>
       </div>
 
-      <div className="space-y-1.5 text-sm">
-        <p className="text-xs font-medium uppercase tracking-wider text-charcoal">
-          Reason
-        </p>
+      {/* Reason */}
+      <div className="stitch-line pt-5 space-y-2 text-sm">
+        <h4 className="text-sm font-medium text-charcoal">Why this helps</h4>
         {reasons.length > 0 ? (
           <ul className="list-disc pl-5 text-charcoal-muted space-y-1">
             {reasons.map((r) => (
@@ -164,22 +204,19 @@ export function TailorCard({ item, implantedDevice = "unknown", onClose }) {
         )}
       </div>
 
-      <div className="rounded-xl border border-sand bg-surface p-3.5 text-sm flex flex-wrap items-center justify-between gap-2">
-        <span className="text-charcoal-muted">Sample total cost (estimate)</span>
-        <strong className="text-forest">{formatInr(totalSampleCost)}</strong>
-      </div>
-
-      <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 text-sm text-amber-950 space-y-1.5">
-        <p className="font-medium">Safety &amp; review note</p>
+      {/* Safety note */}
+      <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 text-sm text-amber-950 space-y-1.5">
+        <p className="font-medium">Safety &amp; tailor check</p>
         <p>
           {implantedDevice === "no"
-            ? "Implanted device status: no. Still confirm seam allowance, fabric behaviour, and comfort with your tailor before altering."
+            ? "Implanted device status: no. Confirm seam allowance, fabric behaviour, and comfort with your tailor before altering."
             : `Implanted device status: ${implantedDevice || "unknown"} — do NOT use magnetic closures. Confirm seam allowance, fabric behaviour, and comfort with your tailor before altering.`}
         </p>
-        <p className="font-medium">{ALTERATION_PREVIEW_NOTICE}</p>
+        <p className="text-xs font-medium">{ALTERATION_PREVIEW_NOTICE}</p>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      {/* Copy and download */}
+      <div className="stitch-line pt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
         <Button
           type="button"
           size="lg"
@@ -207,6 +244,6 @@ export function TailorCard({ item, implantedDevice = "unknown", onClose }) {
           </span>
         )}
       </div>
-    </Card>
+    </section>
   );
 }

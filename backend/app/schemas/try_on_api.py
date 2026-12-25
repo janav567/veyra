@@ -1,4 +1,4 @@
-"""Additive Pydantic schemas for the Clothsy AI try-on API (Task J4)."""
+"""Additive Pydantic schemas for the Clothsy AI try-on API (Tasks J4, F5)."""
 
 from typing import Literal
 
@@ -10,14 +10,20 @@ AI_TRYON_PREVIEW_LABEL = "AI-generated appearance preview, not a fit check"
 
 
 class TryOnUploadRequest(BaseModel):
-    """Browser-to-backend virtual try-on request with JPEG/PNG images (max 4 MB each)."""
+    """Browser-to-backend virtual try-on request with JPEG/PNG images (max 4 MB each).
+
+    Garment image may be supplied either as `garment_image_base64` +
+    `garment_mime_type` OR as `garment_image_ref` pointing to a committed
+    `sample-images/` file.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     person_image_base64: str = Field(..., min_length=1)
     person_mime_type: Literal["image/jpeg", "image/png"]
-    garment_image_base64: str = Field(..., min_length=1)
-    garment_mime_type: Literal["image/jpeg", "image/png"]
+    garment_image_base64: str | None = Field(default=None, min_length=1)
+    garment_mime_type: Literal["image/jpeg", "image/png"] | None = None
+    garment_image_ref: str | None = Field(default=None, min_length=1, max_length=255)
     title: str = Field(..., min_length=1, max_length=120)
     garment_id: str | None = Field(default=None, min_length=1, max_length=36)
     consent_confirmed: bool
@@ -32,12 +38,18 @@ class TryOnUploadRequest(BaseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def validate_consent(self) -> "TryOnUploadRequest":
+    def validate_consent_and_garment_source(self) -> "TryOnUploadRequest":
         if not self.consent_confirmed:
             raise ValueError("Explicit consent is required for virtual try-on.")
         if not self.adult_confirmation:
             raise ValueError(
                 "Please confirm that the photo shows a consenting adult."
+            )
+        has_base64 = bool(self.garment_image_base64 and self.garment_mime_type)
+        has_ref = bool(self.garment_image_ref and self.garment_image_ref.strip())
+        if not has_base64 and not has_ref:
+            raise ValueError(
+                "Provide either garment_image_base64 + garment_mime_type or garment_image_ref."
             )
         return self
 

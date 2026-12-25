@@ -7,12 +7,25 @@ const TONE_CLASSES = {
   danger: "bg-rose-50 text-rose-900 border-rose-200",
 };
 
-export function Badge({ children, tone = "neutral", className = "" }) {
+export function Badge({
+  children,
+  tone = "neutral",
+  swingTag = false,
+  className = "",
+}) {
+  const toneClass = TONE_CLASSES[tone] || TONE_CLASSES.neutral;
+
+  if (swingTag) {
+    return (
+      <span className={`swing-tag ${toneClass} ${className}`}>
+        {children}
+      </span>
+    );
+  }
+
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-widest ${
-        TONE_CLASSES[tone] || TONE_CLASSES.neutral
-      } ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium tracking-[0.01em] ${toneClass} ${className}`}
     >
       {children}
     </span>

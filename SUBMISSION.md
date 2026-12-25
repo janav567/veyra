@@ -44,8 +44,8 @@ Online clothing discovery relies on inconsistent brand size labels (`S` / `M` / 
 - Explicitly states whenever alterations apply: *"Alteration preview shows the original garment; it is only valid if the change is hidden."*
 
 ### 6. Gemini Garment Photo Analysis (`POST /api/analysis/garment`)
-- Accepts JPEG/PNG images (max 4 MB) and calls the Gemini REST API server-side to detect `opening_type`, `closure_type`, `neckline_type`, `stretch`, and per-field confidence (`0.0–1.0`), coercing low-confidence fields (`< 0.5`) to `unknown` and **never guessing measurements from the photo**.
-- Automatically falls back to manual entry (`manual_fallback`) if `GEMINI_API_KEY` is unset or the upstream call fails.
+- Accepts JPEG/PNG images (max 4 MB) and calls the Gemini REST API server-side (with automatic retries on transient `429`/`500`/`502`/`503` errors) to detect `category`, `colour`, `opening_type`, `closure_type`, `neckline_type`, `stretch`, and per-field confidence (`0.0–1.0`), coercing low-confidence fields (`< 0.5`) to `unknown` and **never guessing measurements from the photo**.
+- Automatically falls back to manual entry (`manual_fallback`) if `GEMINI_API_KEY` is unset or retries are exhausted.
 
 ### 7. One-Host Deployment (`backend/app/main.py`)
 - FastAPI serves the built React app (`frontend/dist/`), seeds the 20 sample garments idempotently on startup (resilient to ephemeral disk wipes using committed `sample-images/` placeholders), and supports browser refresh on client routes without breaking `/api/*` JSON 404 responses.

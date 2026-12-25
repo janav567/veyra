@@ -176,12 +176,13 @@ See `.env.example` for all supported variables. Copy to `backend/.env` for backe
 
 ## Sample Journey (No API Keys or Credits Needed)
 
-You can walk through the entire journey **Profile -> Upload -> Confirm -> Results -> Compare -> Tailor Card** with zero API keys and zero Clothsy credits:
+You can walk through the entire journey **Profile -> Analyze -> Discover -> Compare & Tailor Card -> Try-On** with zero API keys and zero Clothsy credits:
 
-1. Open `/profile`, enter optional measurements, dressing needs, implanted device status, and budget, and save to browser `localStorage`.
-2. Open `/discover`, click **Load Sample Garment (No API Key)** (or upload a photo without `GEMINI_API_KEY` to use manual entry).
-3. Review/edit the attributes, check `user_confirmed`, and run **Evaluate Garment** (`POST /api/evaluate`).
-4. Click **Compare Options & Tailor Card** to open `/compare`, compare up to 3 sample listings against your reference, open a **Tailor Card** (Copy / Download `.txt`), and optionally click **View Saved Sample Preview (0 credits)** or run `MOCK_TRYON=true` previews.
+1. Open `/profile`, enter optional measurements, dressing needs, implanted device status, and budget, and click **Save & Choose Garment**.
+2. On `/analyze` (or `/analyze?sample=1`), click **Load Sample Garment (No API Key)** or upload a JPEG/PNG photo (`POST /api/analysis/garment`, with automatic manual fallback when `GEMINI_API_KEY` is unset).
+3. Review/edit the detected attributes, optionally mark **"I already own this garment"**, check `user_confirmed`, and click **Confirm & Find Matches**.
+4. On `/discover`, inspect ranked matches across **Adapt Existing**, **Pre-owned**, **Rent**, and **Buy New** (with **"The Closest Yes"** alteration callouts and separate **Excluded options**), select up to 3 options, and open `/compare`.
+5. On `/compare`, compare up to 3 finalists side by side, optionally upload a consenting-adult photo once for 1-click Try-On (or **Preview Try-On (0 Credits)**), open/copy/download a **Tailor Card**, or test demo-only **Simulate Buy / Rent / Reserve** actions.
 
 ## Clothsy AI Usage & Limitations
 

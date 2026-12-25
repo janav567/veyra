@@ -59,6 +59,15 @@ SQLite connectivity check.
 
 **Response `503 Service Unavailable`:** Standard error envelope with `code: "database_unavailable"`.
 
+### Additional Live Endpoints (Tasks J2–J5, N1–N5, F1)
+- `POST /api/analysis/garment` — Analyze a JPEG/PNG garment photo (max 4 MB, JSON base64) via Gemini with `manual_fallback` when `GEMINI_API_KEY` is missing or fails (`GarmentAnalysisRequest` → `GarmentAnalysisResponse`).
+- `POST /api/evaluate` — Deterministic upper-body evaluation (`EvaluationRequest` → `EvaluationResponse`) using inline browser profile, garment, and listing.
+- `GET /api/listings` — List seeded/available listings with optional `route`, `category`, and `max_price_inr` filters (`ListingWithGarmentRead[]`).
+- `GET /api/listings/{listing_id}` — Fetch a single listing with nested garment and image references.
+- `GET /api/sample-images/{filename}` — Serve committed garment images/placeholders from `sample-images/`.
+- `POST /api/recommendations/rank` — Filter (`blocked`, `tight`, `over`), flag unknowns, and rank candidates by style similarity (`category`, `colour`, `neckline_type`) then total INR cost (`RankingRequest` → `RankingResponse`).
+- `GET /api/try-on/config`, `POST /api/try-on`, `GET /api/try-on/{job_id}`, `GET /api/try-on/{job_id}/result` — Backend-only Clothsy AI integration with `MOCK_TRYON`, SHA-256 caching, and daily/per-visitor caps.
+
 ---
 
 ## Planned Endpoints (Contracts Defined — Not Yet Implemented)

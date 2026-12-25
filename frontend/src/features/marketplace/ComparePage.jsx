@@ -1,31 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Badge,
   Button,
   Card,
-  EmptyState,
+  ErrorState,
+  LoadingState,
   PageHeader,
 } from "../../components/ui";
 import { ROUTES } from "../../config/navigation";
-import { TailorCard } from "../adaptation";
-import {
-  NECKLINE_OPTIONS,
-  UPPER_BODY_CATEGORIES,
-} from "../discovery/garmentOptions";
-import {
-  hasSavedProfile,
-  loadProfileFromStorage,
-  toEvaluationProfilePayload,
-} from "../profile/profileStorage";
 import {
   fetchListingById,
+  fetchTryOnConfig,
   rankRecommendations,
   resolveApiUrl,
+  resolveListingImageUrl,
   submitTryOn,
 } from "../../services/api";
+import { useJourney } from "../journey/JourneyContext";
+import { toEvaluationProfilePayload } from "../profile/profileStorage";
 
-const MAX_COMPARE_OPTIONS = 3;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png"];
 const VISITOR_STORAGE_KEY = "veyra.visitorId.v1";
@@ -59,6 +53,15 @@ function readFileAsBase64(file) {
   });
 }
 
+function isRasterRef(ref) {
+  if (!ref || typeof ref !== "string") return false;
+  const lower = ref.toLowerCase();
+  return (
+    lower.startsWith("sample-images/") &&
+    (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png"))
+  );
+}
+
 function statusTone(status) {
   switch (status) {
     case "fits":
@@ -85,188 +88,6 @@ function formatLabel(value) {
 function formatInr(value) {
   if (value === null || value === undefined) return "Unknown";
   return `INR ${Number(value).toFixed(2)}`;
-}
-
-function OptionTryOnPanel({ item, hasAlterations, onClose }) {
-  const [personFile, setPersonFile] = useState(null);
-  const [garmentFile, setGarmentFile] = useState(null);
-  const [consentChecked, setConsentChecked] = useState(false);
-  const [error, setError] = useState("");
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState(null);
-  const [showSamplePreview, setShowSamplePreview] = useState(false);
-
-  async function handleRunTryOn(event) {
-    event.preventDefault();
-    setError("");
-    if (!personFile || !garmentFile) {
-      setError("Choose both a person photo and a garment photo (JPEG/PNG, max 4 MB).");
-      return;
-    }
-    if (!ALLOWED_TYPES.includes(personFile.type) || !ALLOWED_TYPES.includes(garmentFile.type)) {
-      setError("Only JPEG and PNG images are supported.");
-      return;
-    }
-    if (personFile.size > MAX_IMAGE_BYTES || garmentFile.size > MAX_IMAGE_BYTES) {
-      setError("Each image must be 4 MB or smaller.");
-      return;
-    }
-    if (!consentChecked) {
-      setError("Please confirm the photo shows a consenting adult.");
-      return;
-    }
-
-    setRunning(true);
-    try {
-      const [person_image_base64, garment_image_base64] = await Promise.all([
-        readFileAsBase64(personFile),
-        readFileAsBase64(garmentFile),
-      ]);
-      const resp = await submitTryOn(
-        {
-          person_image_base64,
-          person_mime_type: personFile.type,
-          garment_image_base64,
-          garment_mime_type: garmentFile.type,
-          title: item.garment.name,
-          consent_confirmed: true,
-          adult_confirmation: true,
-        },
-        getVisitorId()
-      );
-      setResult(resp);
-    } catch (err) {
-      setError(err?.message || "Virtual try-on failed.");
-    } finally {
-      setRunning(false);
-    }
-  }
-
-  return (
-    <Card className="border-forest/30 bg-ivory/80 space-y-4" padding="sm">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-serif text-lg font-normal text-charcoal">
-          Try-On: {item.garment.name}
-        </h3>
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          Close
-        </Button>
-      </div>
-
-      {hasAlterations && (
-        <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-950">
-          {ALTERATION_PREVIEW_NOTICE}
-        </p>
-      )}
-
-      <form onSubmit={handleRunTryOn} className="space-y-3" noValidate>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-charcoal">
-            Person photo (JPEG/PNG)
-            <input
-              type="file"
-              accept="image/jpeg,image/png"
-              onChange={(e) => {
-                setPersonFile(e.target.files?.[0] || null);
-                setError("");
-              }}
-              className="min-h-[44px] rounded-lg border border-sand bg-surface p-2 text-xs"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-charcoal">
-            Garment photo (JPEG/PNG)
-            <input
-              type="file"
-              accept="image/jpeg,image/png"
-              onChange={(e) => {
-                setGarmentFile(e.target.files?.[0] || null);
-                setError("");
-              }}
-              className="min-h-[44px] rounded-lg border border-sand bg-surface p-2 text-xs"
-            />
-          </label>
-        </div>
-
-        <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-lg border border-sand bg-surface px-3 py-2 text-xs font-medium text-charcoal">
-          <input
-            type="checkbox"
-            checked={consentChecked}
-            onChange={(e) => {
-              setConsentChecked(e.target.checked);
-              setError("");
-            }}
-            className="h-5 w-5 shrink-0 accent-forest"
-          />
-          <span>I confirm this photo shows an adult who consents to virtual try-on.</span>
-        </label>
-
-        {error && (
-          <p role="alert" className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
-            {error}
-          </p>
-        )}
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <Button
-            type="submit"
-            size="md"
-            disabled={running || !consentChecked || !personFile || !garmentFile}
-            className="min-h-[48px]"
-          >
-            {running ? "Generating Preview..." : "Generate Try-On Preview"}
-          </Button>
-          <Button
-            type="button"
-            size="md"
-            variant="secondary"
-            onClick={() => setShowSamplePreview(true)}
-            className="min-h-[48px]"
-          >
-            View Saved Sample Preview (0 credits)
-          </Button>
-        </div>
-      </form>
-
-      {showSamplePreview && !result && (
-        <figure className="space-y-2 text-center pt-2">
-          <div className="flex flex-wrap justify-center gap-2">
-            <Badge tone="neutral">Saved Sample Preview · No API Key Needed</Badge>
-          </div>
-          <img
-            src="/samples/sample-tryon-preview.svg"
-            alt={`Sample ${AI_PREVIEW_LABEL} of ${item.garment.name}`}
-            className="mx-auto max-h-80 rounded-xl border border-sand object-contain"
-          />
-          <figcaption className="text-xs font-medium text-forest">
-            Sample only — {AI_PREVIEW_LABEL}
-          </figcaption>
-        </figure>
-      )}
-
-      {result && result.status === "completed" && (
-        <figure className="space-y-2 text-center pt-2">
-          <div className="flex flex-wrap justify-center gap-2">
-            {result.is_mock && <Badge tone="warning">Mock Preview</Badge>}
-            {result.cached && <Badge tone="accent">Cached · 0 credits</Badge>}
-          </div>
-          <img
-            src={resolveApiUrl(result.result_url)}
-            alt={`${result.ai_label || AI_PREVIEW_LABEL} of ${item.garment.name}`}
-            className="mx-auto max-h-80 rounded-xl border border-sand object-contain"
-          />
-          <figcaption className="text-xs font-medium text-forest">
-            {result.ai_label || AI_PREVIEW_LABEL}
-          </figcaption>
-        </figure>
-      )}
-
-      {result && result.status === "failed" && (
-        <p role="alert" className="text-xs text-rose-900 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
-          {result.error?.message || "Try-on could not be completed."}
-        </p>
-      )}
-    </Card>
-  );
 }
 
 function toCandidateInput(listingRow) {
@@ -320,498 +141,617 @@ function toCandidateInput(listingRow) {
 }
 
 export default function ComparePage() {
-  const [searchParams] = useSearchParams();
-  const requestedIds = useMemo(() => {
-    const raw = searchParams.get("ids") || "";
-    return raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, MAX_COMPARE_OPTIONS);
-  }, [searchParams]);
+  const navigate = useNavigate();
+  const trackRef = useRef(null);
+  const {
+    journey,
+    activeProfile,
+    personPhoto,
+    setPersonPhoto,
+    setSelectedIds,
+    setFinalChoice,
+  } = useJourney();
 
-  const [reference, setReference] = useState({
-    category: "shirt",
-    colour: "ivory",
-    neckline_type: "collar",
-  });
-  const [rankingData, setRankingData] = useState(null);
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const selectedIds = journey.selectedIds || [];
+  const activeRef = journey.confirmedReference;
+  const finalChoice = journey.finalChoice;
+
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [activeTailorId, setActiveTailorId] = useState(null);
-  const [activeTryOnId, setActiveTryOnId] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const profileExists = hasSavedProfile();
-  const storedProfile = loadProfileFromStorage();
+  const [tryOnConfig, setTryOnConfig] = useState(null);
+  const [tryOnGlobalError, setTryOnGlobalError] = useState("");
+  const [tryOnStates, setTryOnStates] = useState({});
+  const [garmentOverrides, setGarmentOverrides] = useState({});
 
-  const runRanking = useCallback(
-    async (refInput, signal) => {
+  const canContinue = Boolean(
+    finalChoice?.id && selectedIds.includes(finalChoice.id)
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTryOnConfig(getVisitorId(), controller.signal)
+      .then(setTryOnConfig)
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  const loadShortlist = useCallback(
+    async (signal) => {
       setLoading(true);
       setError("");
       try {
-        const profilePayload = toEvaluationProfilePayload(loadProfileFromStorage());
-        let candidates = null;
-        if (requestedIds.length > 0) {
-          const fetched = await Promise.all(
-            requestedIds.map((id) => fetchListingById(id, signal))
-          );
-          candidates = fetched.map(toCandidateInput);
+        const ownGarment = activeRef?.own_garment;
+        const remoteIds = selectedIds.filter(
+          (id) => !(id === "user-own-garment" && ownGarment)
+        );
+        const settled = await Promise.allSettled(
+          remoteIds.map((id) => fetchListingById(id, signal))
+        );
+        const candidates = settled
+          .filter((r) => r.status === "fulfilled")
+          .map((r) => toCandidateInput(r.value));
+
+        if (selectedIds.includes("user-own-garment") && ownGarment) {
+          candidates.unshift(ownGarment);
         }
 
-        const data = await rankRecommendations(
+        if (candidates.length === 0) {
+          throw new Error("Could not load selected options for comparison.");
+        }
+
+        const ranked = await rankRecommendations(
           {
-            profile: profilePayload,
-            reference: {
-              category: refInput.category || null,
-              colour: refInput.colour.trim() || null,
-              neckline_type: refInput.neckline_type || null,
-            },
+            profile: toEvaluationProfilePayload(activeProfile),
+            reference: activeRef
+              ? {
+                  category: activeRef.category || null,
+                  colour: activeRef.colour || null,
+                  neckline_type: activeRef.neckline_type || null,
+                }
+              : {},
             candidates,
             limit: 10,
           },
           signal
         );
-        setRankingData(data);
-        setSelectedIds(
-          data.recommendations
-            .slice(0, MAX_COMPARE_OPTIONS)
-            .map((item) => item.id)
-        );
-        setActiveTailorId(null);
-        setActiveTryOnId(null);
+        const allEvaluated = [
+          ...(ranked.recommendations || []),
+          ...(ranked.excluded || []),
+        ];
+        setItems(allEvaluated);
       } catch (err) {
         if (err.name === "AbortError") return;
-        setError(err?.message || "Could not rank sample options.");
+        setError(err?.message || "Failed to load shortlisted garments.");
       } finally {
         setLoading(false);
       }
     },
-    [requestedIds]
+    [selectedIds, activeRef, activeProfile]
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    runRanking(reference, controller.signal);
+    loadShortlist(controller.signal);
     return () => controller.abort();
-    // Initial ranking load on mount using default reference.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadShortlist, reloadTick]);
 
-  function toggleSelection(id) {
-    setSelectedIds((prev) => {
-      if (prev.includes(id)) return prev.filter((item) => item !== id);
-      if (prev.length >= MAX_COMPARE_OPTIONS) return prev;
-      return [...prev, id];
-    });
+  function handlePersonFileSelect(event) {
+    const file = event.target.files?.[0] || null;
+    setTryOnGlobalError("");
+    if (!file) {
+      setPersonPhoto((prev) => ({ ...prev, file: null }));
+      return;
+    }
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setPersonPhoto((prev) => ({ ...prev, file: null }));
+      setTryOnGlobalError("Person photo must be a JPEG or PNG image.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setPersonPhoto((prev) => ({ ...prev, file: null }));
+      setTryOnGlobalError("Person photo must be 4 MB or smaller.");
+      return;
+    }
+    setPersonPhoto((prev) => ({ ...prev, file }));
   }
 
-  const recommendations = rankingData?.recommendations || [];
-  const excluded = rankingData?.excluded || [];
-  const selectedItems = selectedIds
-    .map((id) => recommendations.find((item) => item.id === id))
-    .filter(Boolean);
-  const activeTailorItem = selectedItems.find((i) => i.id === activeTailorId) ||
-    recommendations.find((i) => i.id === activeTailorId) ||
-    null;
-  const activeTryOnItem = selectedItems.find((i) => i.id === activeTryOnId) || null;
+  async function handleOneClickTryOn(item) {
+    const itemId = item.id;
+    const refImg = item.garment.images?.[0];
+    const overrideFile = garmentOverrides[itemId] || null;
+    const hasRasterRef = isRasterRef(refImg);
+
+    if (!hasRasterRef && !overrideFile) {
+      setTryOnStates((prev) => ({
+        ...prev,
+        [itemId]: {
+          loading: false,
+          error: "",
+          showSamplePreview: true,
+          result: null,
+        },
+      }));
+      return;
+    }
+
+    if (!personPhoto.file) {
+      setTryOnStates((prev) => ({
+        ...prev,
+        [itemId]: {
+          loading: false,
+          error:
+            "Upload your consenting-adult photo in the optional Try-On bar above first.",
+          showSamplePreview: false,
+          result: null,
+        },
+      }));
+      return;
+    }
+    if (!personPhoto.consent) {
+      setTryOnStates((prev) => ({
+        ...prev,
+        [itemId]: {
+          loading: false,
+          error: "Please check the consenting-adult confirmation box above.",
+          showSamplePreview: false,
+          result: null,
+        },
+      }));
+      return;
+    }
+
+    setTryOnStates((prev) => ({
+      ...prev,
+      [itemId]: {
+        loading: true,
+        error: "",
+        showSamplePreview: false,
+        result: null,
+      },
+    }));
+
+    try {
+      const person_image_base64 = await readFileAsBase64(personPhoto.file);
+      const payload = {
+        person_image_base64,
+        person_mime_type: personPhoto.file.type,
+        title: item.garment.name,
+        consent_confirmed: true,
+        adult_confirmation: true,
+      };
+      if (overrideFile) {
+        payload.garment_image_base64 = await readFileAsBase64(overrideFile);
+        payload.garment_mime_type = overrideFile.type;
+      } else {
+        payload.garment_image_ref = refImg;
+      }
+
+      const resp = await submitTryOn(payload, getVisitorId());
+      setTryOnStates((prev) => ({
+        ...prev,
+        [itemId]: {
+          loading: false,
+          error:
+            resp.status === "failed"
+              ? resp.error?.message || "Try-on failed."
+              : "",
+          showSamplePreview: false,
+          result: resp.status === "completed" ? resp : null,
+        },
+      }));
+    } catch (err) {
+      setTryOnStates((prev) => ({
+        ...prev,
+        [itemId]: {
+          loading: false,
+          error: err?.message || "Virtual try-on failed.",
+          showSamplePreview: false,
+          result: null,
+        },
+      }));
+    }
+  }
+
+  function handleRemoveOption(itemId) {
+    setSelectedIds((prev) => prev.filter((id) => id !== itemId));
+  }
+
+  function scrollCompareTrack(direction) {
+    const el = trackRef.current;
+    if (!el) return;
+    const distance = Math.max(260, Math.round(el.clientWidth * 0.85));
+    el.scrollBy({ left: direction * distance, behavior: "smooth" });
+  }
+
+  const desktopColsClass =
+    items.length <= 1
+      ? "md:grid-cols-1 max-w-md"
+      : items.length === 2
+        ? "md:grid-cols-2"
+        : "md:grid-cols-3";
 
   return (
-    <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16 lg:px-10">
+    <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8 sm:py-14 lg:px-10">
       <PageHeader
-        eyebrow="Comparison & Ranking"
-        title="Compare your reference with up to 3 options."
-        description="Blocked, tight, and over-budget options are excluded automatically (and listed below with reasons). Unknowns stay flagged. Try-on runs only when you click."
+        eyebrow="Step 5 · Compare & optional try-on"
+        title="Compare your shortlisted options."
+        description="Look at fit, dressing ease, total cost, and alterations side by side. Optionally preview try-on with one consented photo, or pick one directly."
         statusLabel={
-          rankingData?.using_sample_fixtures ? "Sample Fixtures" : "Ranked Results"
-        }
-        actions={
-          <Button to={ROUTES.profile} variant="secondary" size="lg">
-            {profileExists ? "Edit Profile" : "Set Up Profile"}
-          </Button>
+          journey.sampleMode ? "Sample Mode" : `${selectedIds.length} Shortlisted`
         }
       />
 
-      {!profileExists && (
-        <Card padding="sm" className="mb-8 border-amber-200 bg-amber-50/70">
-          <p className="text-sm text-amber-950">
-            No saved browser profile found. Options with missing measurements
-            or budget are kept and flagged as <strong>unknown</strong>.{" "}
-            <Link
-              to={ROUTES.profile}
-              className="font-medium underline underline-offset-2"
-            >
-              Add your profile
-            </Link>{" "}
-            for personalized filtering.
-          </p>
-        </Card>
-      )}
-
-      {/* Reference controls */}
-      <Card className="mb-8 space-y-4">
-        <h2 className="font-serif text-xl font-normal text-charcoal">
-          Reference garment style
-        </h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-4 sm:items-end">
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-charcoal">
-            Category
-            <select
-              value={reference.category}
-              onChange={(e) =>
-                setReference((prev) => ({ ...prev, category: e.target.value }))
-              }
-              className="min-h-[48px] rounded-xl border border-sand bg-surface px-3 py-2.5 text-sm text-charcoal"
-            >
-              {UPPER_BODY_CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-charcoal">
-            Colour
-            <input
-              type="text"
-              value={reference.colour}
-              onChange={(e) =>
-                setReference((prev) => ({ ...prev, colour: e.target.value }))
-              }
-              placeholder="e.g. ivory"
-              className="min-h-[48px] rounded-xl border border-sand bg-surface px-3 py-2.5 text-sm text-charcoal"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-charcoal">
-            Neckline
-            <select
-              value={reference.neckline_type || ""}
-              onChange={(e) =>
-                setReference((prev) => ({
-                  ...prev,
-                  neckline_type: e.target.value || null,
-                }))
-              }
-              className="min-h-[48px] rounded-xl border border-sand bg-surface px-3 py-2.5 text-sm text-charcoal"
-            >
-              {NECKLINE_OPTIONS.filter((n) => n.value !== null).map((n) => (
-                <option key={n.value} value={n.value}>
-                  {n.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            type="button"
-            size="lg"
-            onClick={() => runRanking(reference)}
-            disabled={loading}
-            className="min-h-[48px] w-full"
-          >
-            {loading ? "Ranking..." : "Update Ranking"}
+      {/* Compact reference strip */}
+      {activeRef && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sand bg-surface px-4 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="accent">Reference</Badge>
+            <strong className="text-charcoal">{activeRef.name}</strong>
+            <span className="text-xs text-charcoal-muted">
+              · {formatLabel(activeRef.category)} ·{" "}
+              {activeRef.colour || "any colour"} ·{" "}
+              {formatLabel(activeRef.neckline_type)}
+            </span>
+          </div>
+          <Button to={ROUTES.discover} variant="ghost" size="sm">
+            Change shortlist
           </Button>
         </div>
+      )}
+
+      {/* Optional Virtual Try-On Bar (person photo stays in memory only) */}
+      <Card className="mb-8 border-forest/30 bg-ivory/80 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-serif text-xl font-normal text-charcoal">
+              Optional Virtual Try-On (Not required to choose)
+            </h2>
+            <p className="text-xs text-charcoal-muted mt-0.5">
+              {AI_PREVIEW_LABEL}. {ALTERATION_PREVIEW_NOTICE}
+            </p>
+          </div>
+          {tryOnConfig?.mock_mode && (
+            <Badge tone="warning">Sample Preview Mode · 0 Credits</Badge>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-center">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-charcoal">
+            Your photo (JPEG or PNG, max 4 MB — stays in memory only)
+            <input
+              type="file"
+              accept="image/jpeg,image/png"
+              onChange={handlePersonFileSelect}
+              className="min-h-[48px] rounded-xl border border-sand bg-surface p-2.5 text-xs"
+            />
+          </label>
+
+          <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border border-sand bg-surface px-4 py-2.5 text-xs font-medium text-charcoal">
+            <input
+              type="checkbox"
+              checked={personPhoto.consent}
+              onChange={(e) => {
+                setPersonPhoto((prev) => ({
+                  ...prev,
+                  consent: e.target.checked,
+                }));
+                setTryOnGlobalError("");
+              }}
+              className="h-5 w-5 shrink-0 accent-forest"
+            />
+            <span>
+              I confirm this photo shows an adult who consents to virtual
+              try-on.
+            </span>
+          </label>
+        </div>
+
+        {personPhoto.file && (
+          <p className="text-xs text-forest font-medium">
+            Photo ready in memory: {personPhoto.file.name}
+          </p>
+        )}
+
+        {tryOnGlobalError && (
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+          >
+            {tryOnGlobalError}
+          </p>
+        )}
       </Card>
 
-      {error && (
-        <div
-          role="alert"
-          className="mb-8 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
-        >
-          {error}
-        </div>
+      {loading && (
+        <LoadingState
+          label="Loading shortlisted garments..."
+          description="Preparing side-by-side comparison."
+        />
       )}
 
-      {/* Side-by-side grid: Reference + up to 3 selected options */}
-      <section className="mb-10 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-serif text-2xl font-normal text-charcoal">
-            Side-by-side comparison ({selectedItems.length}/{MAX_COMPARE_OPTIONS}{" "}
-            options)
-          </h2>
-          <p className="text-xs text-charcoal-muted">
-            {ALTERATION_PREVIEW_NOTICE}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
-          {/* Reference Column */}
-          <Card className="border-forest/40 bg-forest/5 space-y-3">
-            <Badge tone="solid">Reference</Badge>
-            <h3 className="font-serif text-xl font-normal text-charcoal">
-              Your target style
-            </h3>
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between gap-2">
-                <dt className="text-charcoal-muted">Category</dt>
-                <dd className="font-medium capitalize text-charcoal">
-                  {formatLabel(reference.category)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-charcoal-muted">Colour</dt>
-                <dd className="font-medium capitalize text-charcoal">
-                  {reference.colour || "Any"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-charcoal-muted">Neckline</dt>
-                <dd className="font-medium capitalize text-charcoal">
-                  {formatLabel(reference.neckline_type)}
-                </dd>
-              </div>
-            </dl>
-            <p className="text-xs text-charcoal-muted pt-2">
-              Options are ranked by style similarity (category, colour,
-              neckline), then lowest total cost.
-            </p>
-          </Card>
-
-          {/* Up to 3 Selected Options */}
-          {selectedItems.map((item) => {
-            const ev = item.evaluation;
-            const hasAlts = (ev.suggested_alterations || []).length > 0;
-            return (
-              <Card key={item.id} className="flex flex-col gap-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge tone="neutral">{item.listing.channel}</Badge>
-                  <span className="text-xs font-medium text-forest">
-                    Style {Math.round(item.style_similarity_score * 100)}%
-                  </span>
-                </div>
-
-                <div>
-                  <h3 className="font-serif text-lg font-normal text-charcoal leading-snug">
-                    {item.garment.name}
-                  </h3>
-                  <p className="text-xs text-charcoal-muted mt-0.5">
-                    Size: {item.listing.size_label || "Not specified"} · Colour:{" "}
-                    {item.garment.colour || "Unknown"}
-                  </p>
-                </div>
-
-                {item.has_unknowns && (
-                  <Badge tone="warning">
-                    Flagged: {item.unknown_flags.map(formatLabel).join(", ")}
-                  </Badge>
-                )}
-
-                <div className="grid grid-cols-3 gap-1.5 text-center">
-                  <div className="rounded-lg bg-ivory p-2">
-                    <p className="text-[10px] uppercase text-charcoal-muted">Size</p>
-                    <Badge tone={statusTone(ev.size_status)} className="mt-1 px-2 py-0.5 text-[10px]">
-                      {formatLabel(ev.size_status)}
-                    </Badge>
-                  </div>
-                  <div className="rounded-lg bg-ivory p-2">
-                    <p className="text-[10px] uppercase text-charcoal-muted">Dressing</p>
-                    <Badge tone={statusTone(ev.dressing_status)} className="mt-1 px-2 py-0.5 text-[10px]">
-                      {formatLabel(ev.dressing_status)}
-                    </Badge>
-                  </div>
-                  <div className="rounded-lg bg-ivory p-2">
-                    <p className="text-[10px] uppercase text-charcoal-muted">Budget</p>
-                    <Badge tone={statusTone(ev.budget_status)} className="mt-1 px-2 py-0.5 text-[10px]">
-                      {formatLabel(ev.budget_status)}
-                    </Badge>
-                  </div>
-                </div>
-
-                <div className="space-y-1 text-sm border-t border-sand/60 pt-2.5">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-charcoal-muted">Total cost</span>
-                    <strong className="text-charcoal">
-                      {formatInr(ev.budget.total_cost_inr)}
-                    </strong>
-                  </div>
-                  {Number(ev.budget.estimated_alteration_cost_inr) > 0 && (
-                    <p className="text-xs text-charcoal-muted">
-                      Includes {formatInr(ev.budget.estimated_alteration_cost_inr)}{" "}
-                      sample alteration.
-                    </p>
-                  )}
-                  {ev.budget.security_deposit_inr !== null &&
-                    ev.budget.security_deposit_inr !== undefined && (
-                      <p className="text-xs text-amber-900">
-                        Deposit (separate):{" "}
-                        {formatInr(ev.budget.security_deposit_inr)}
-                      </p>
-                    )}
-                </div>
-
-                {hasAlts && (
-                  <p className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-xs text-amber-950">
-                    {ALTERATION_PREVIEW_NOTICE}
-                  </p>
-                )}
-
-                <div className="mt-auto flex flex-col gap-2 pt-2">
-                  <Button
-                    type="button"
-                    size="md"
-                    variant="secondary"
-                    onClick={() => setActiveTryOnId(item.id)}
-                    className="min-h-[48px] w-full"
-                  >
-                    Run Try-On (Optional)
-                  </Button>
-                  {hasAlts && (
-                    <Button
-                      type="button"
-                      size="md"
-                      onClick={() => setActiveTailorId(item.id)}
-                      className="min-h-[48px] w-full"
-                    >
-                      View Tailor Card
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => toggleSelection(item.id)}
-                    className="w-full"
-                  >
-                    Remove from Compare
-                  </Button>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Active Click-Triggered Try-On Panel */}
-      {activeTryOnItem && (
-        <div className="mb-10">
-          <OptionTryOnPanel
-            item={activeTryOnItem}
-            hasAlterations={
-              (activeTryOnItem.evaluation.suggested_alterations || []).length > 0
-            }
-            onClose={() => setActiveTryOnId(null)}
-          />
-        </div>
+      {!loading && error && (
+        <ErrorState
+          title="Could not load shortlisted garments"
+          message={error}
+          onRetry={() => setReloadTick((n) => n + 1)}
+        />
       )}
 
-      {/* Active Tailor Card */}
-      {activeTailorItem && (
-        <div className="mb-10">
-          <TailorCard
-            item={activeTailorItem}
-            implantedDevice={storedProfile.implanted_device}
-            onClose={() => setActiveTailorId(null)}
-          />
-        </div>
-      )}
-
-      {/* All Ranked Recommendations Selector */}
-      <section className="mb-10 space-y-4">
-        <h2 className="font-serif text-2xl font-normal text-charcoal">
-          Ranked options ({recommendations.length})
-        </h2>
-        {!loading && recommendations.length === 0 ? (
-          <EmptyState
-            badge="No Matching Options"
-            title="All candidate options were excluded"
-            description="Every option was blocked for dressing, tight in size, or over your budget. Adjust your profile measurements or budget, or review the excluded reasons below."
-            action={
-              <Button to={ROUTES.profile} variant="secondary">
-                Adjust Profile
-              </Button>
-            }
-          />
-        ) : (
-        <div className="space-y-3">
-          {recommendations.map((item, index) => {
-            const isSelected = selectedIds.includes(item.id);
-            const atLimit = selectedIds.length >= MAX_COMPARE_OPTIONS && !isSelected;
-            return (
-              <Card
-                key={item.id}
-                padding="sm"
-                className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-mono text-charcoal-muted">
-                      #{index + 1}
-                    </span>
-                    <strong className="text-sm text-charcoal">
-                      {item.garment.name}
-                    </strong>
-                    <Badge tone="neutral">{item.listing.channel}</Badge>
-                    <Badge tone="accent">
-                      Style {Math.round(item.style_similarity_score * 100)}%
-                    </Badge>
-                    {item.has_unknowns && (
-                      <Badge tone="warning">
-                        Unknown: {item.unknown_flags.map(formatLabel).join(", ")}
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-charcoal-muted">
-                    Total: {formatInr(item.total_cost_inr)} ·{" "}
-                    {item.style_similarity_reasons.join(" ")}
-                  </p>
-                </div>
+      {!loading && !error && (
+        <section className="space-y-4">
+          {/* Mobile carousel navigation buttons */}
+          {items.length > 1 && (
+            <div className="flex items-center justify-between gap-2 md:hidden">
+              <span className="text-xs text-charcoal-muted">
+                Swipe or use buttons to compare ({items.length})
+              </span>
+              <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  variant={isSelected ? "secondary" : "primary"}
-                  disabled={atLimit}
-                  onClick={() => toggleSelection(item.id)}
-                  className="min-h-[44px] shrink-0"
+                  variant="secondary"
+                  onClick={() => scrollCompareTrack(-1)}
+                  className="min-h-[40px]"
                 >
-                  {isSelected
-                    ? "Selected"
-                    : atLimit
-                      ? "Max 3 selected"
-                      : "Add to Compare"}
+                  Previous
                 </Button>
-              </Card>
-            );
-          })}
-        </div>
-        )}
-      </section>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => scrollCompareTrack(1)}
+                  className="min-h-[40px]"
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
 
-      {/* Excluded options with reasons */}
-      {excluded.length > 0 && (
-        <section className="space-y-4">
-          <div>
-            <h2 className="font-serif text-2xl font-normal text-charcoal">
-              Excluded options ({excluded.length})
-            </h2>
-            <p className="mt-1 text-sm text-charcoal-muted">
-              Filtered out because dressing is blocked, size is tight, or total
-              cost exceeds budget.
-            </p>
-          </div>
-          <div className="space-y-3">
-            {excluded.map((item) => (
-              <Card
-                key={item.id}
-                padding="sm"
-                className="border-rose-200/80 bg-rose-50/40 space-y-2"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-sm text-charcoal">
-                    {item.garment.name}
-                  </strong>
-                  <Badge tone="neutral">{item.listing.channel}</Badge>
-                  <Badge tone="danger">Excluded</Badge>
-                </div>
-                <ul className="list-disc pl-5 text-xs text-rose-950 space-y-1">
-                  {item.exclusion_reasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              </Card>
-            ))}
+          {/* Side-by-side large images (swipeable on mobile, grid on md+) */}
+          <div
+            ref={trackRef}
+            className={`flex snap-x snap-mandatory gap-5 overflow-x-auto pb-3 md:grid md:overflow-visible md:pb-0 ${desktopColsClass}`}
+          >
+            {items.map((item) => {
+              const ev = item.evaluation;
+              const hasAlts = (ev.suggested_alterations || []).length > 0;
+              const isChosen = finalChoice?.id === item.id;
+              const isOwn =
+                item.id === "user-own-garment" ||
+                item.listing.route === "own";
+              const imageUrl = resolveListingImageUrl(item.garment.images?.[0]);
+              const tryState = tryOnStates[item.id];
+
+              return (
+                <article
+                  key={item.id}
+                  className={`flex w-[86vw] max-w-sm shrink-0 snap-center flex-col overflow-hidden rounded-2xl border bg-surface md:w-auto md:max-w-none md:shrink ${
+                    isChosen
+                      ? "border-forest ring-2 ring-forest/30"
+                      : "border-sand"
+                  }`}
+                >
+                  {/* Large garment image */}
+                  <div className="relative aspect-[4/5] w-full border-b border-sand/60 bg-ivory overflow-hidden">
+                    {imageUrl ? (
+                      <img
+                        src={imageUrl}
+                        alt={item.garment.name}
+                        className="h-full w-full object-contain p-4"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center p-6 text-center text-xs text-charcoal-muted">
+                        No garment photo
+                      </div>
+                    )}
+                    <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                      <Badge tone="neutral">
+                        {formatLabel(
+                          item.listing.route || item.listing.channel
+                        )}
+                      </Badge>
+                      {isOwn && !item.listing.is_sample && (
+                        <Badge tone="solid">Your Own</Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-1 flex-col gap-4 p-5">
+                    <div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="font-serif text-xl font-normal text-charcoal leading-snug">
+                          {item.garment.name}
+                        </h3>
+                        <span className="text-xs font-medium text-forest shrink-0">
+                          Style {Math.round(item.style_similarity_score * 100)}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-charcoal-muted">
+                        Size: {item.listing.size_label || "Not specified"} ·
+                        Colour: {item.garment.colour || "Unknown"}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge swingTag tone={statusTone(ev.size_status)}>
+                        Size: {formatLabel(ev.size_status)}
+                      </Badge>
+                      <Badge swingTag tone={statusTone(ev.dressing_status)}>
+                        Dressing: {formatLabel(ev.dressing_status)}
+                      </Badge>
+                      <Badge swingTag tone={statusTone(ev.budget_status)}>
+                        Budget: {formatLabel(ev.budget_status)}
+                      </Badge>
+                    </div>
+
+                    <div className="stitch-line pt-3 space-y-1 text-sm">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-charcoal-muted">Total cost</span>
+                        <strong className="text-charcoal">
+                          {formatInr(ev.budget.total_cost_inr)}
+                        </strong>
+                      </div>
+                      {Number(ev.budget.estimated_alteration_cost_inr) > 0 && (
+                        <p className="text-xs text-charcoal-muted">
+                          Includes{" "}
+                          {formatInr(ev.budget.estimated_alteration_cost_inr)}{" "}
+                          sample alteration.
+                        </p>
+                      )}
+                      {ev.budget.security_deposit_inr !== null &&
+                        ev.budget.security_deposit_inr !== undefined && (
+                          <p className="text-xs text-amber-900">
+                            Deposit (separate):{" "}
+                            {formatInr(ev.budget.security_deposit_inr)}
+                          </p>
+                        )}
+                    </div>
+
+                    {hasAlts && (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-xs text-amber-950">
+                        {ALTERATION_PREVIEW_NOTICE}
+                      </p>
+                    )}
+
+                    {tryState?.result && (
+                      <figure className="space-y-1.5 rounded-xl border border-sand bg-ivory p-2.5 text-center">
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {tryState.result.is_mock && (
+                            <Badge tone="warning">Mock Preview</Badge>
+                          )}
+                          {tryState.result.cached && (
+                            <Badge tone="accent">Cached · 0 credits</Badge>
+                          )}
+                        </div>
+                        <img
+                          src={resolveApiUrl(tryState.result.result_url)}
+                          alt={`${AI_PREVIEW_LABEL} of ${item.garment.name}`}
+                          className="mx-auto max-h-60 rounded-lg object-contain"
+                        />
+                        <figcaption className="text-[11px] font-medium text-forest">
+                          {tryState.result.ai_label || AI_PREVIEW_LABEL}
+                        </figcaption>
+                      </figure>
+                    )}
+
+                    {tryState?.showSamplePreview && !tryState?.result && (
+                      <figure className="space-y-2 rounded-xl border border-sand bg-ivory p-2.5 text-center">
+                        <Badge tone="neutral">
+                          Saved Sample Preview · 0 Credits
+                        </Badge>
+                        <img
+                          src="/samples/sample-tryon-preview.svg"
+                          alt={`Sample ${AI_PREVIEW_LABEL} of ${item.garment.name}`}
+                          className="mx-auto max-h-60 rounded-lg object-contain"
+                        />
+                        <figcaption className="text-[11px] font-medium text-forest">
+                          Sample only — {AI_PREVIEW_LABEL}
+                        </figcaption>
+                        <label className="block text-left text-[11px] text-charcoal-muted pt-1">
+                          Or upload a JPEG/PNG garment photo for Clothsy:
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] || null;
+                              setGarmentOverrides((prev) => ({
+                                ...prev,
+                                [item.id]: f,
+                              }));
+                            }}
+                            className="mt-1 block w-full text-[11px]"
+                          />
+                        </label>
+                      </figure>
+                    )}
+
+                    {tryState?.error && (
+                      <p
+                        role="alert"
+                        className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-900"
+                      >
+                        {tryState.error}
+                      </p>
+                    )}
+
+                    <div className="mt-auto flex flex-col gap-2 pt-2">
+                      <Button
+                        type="button"
+                        size="md"
+                        variant="secondary"
+                        disabled={tryState?.loading}
+                        onClick={() => handleOneClickTryOn(item)}
+                        className="min-h-[48px] w-full"
+                      >
+                        {tryState?.loading
+                          ? "Generating Preview..."
+                          : isRasterRef(item.garment.images?.[0]) ||
+                              garmentOverrides[item.id]
+                            ? "Try On (Optional)"
+                            : "Preview Try-On (0 Credits)"}
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="md"
+                        variant={isChosen ? "primary" : "secondary"}
+                        aria-pressed={isChosen}
+                        onClick={() => setFinalChoice(item)}
+                        className="min-h-[48px] w-full"
+                      >
+                        {isChosen ? "Chosen" : "Choose this one"}
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleRemoveOption(item.id)}
+                        className="w-full"
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
       )}
+
+      {/* Stage Navigation: Back + Continue */}
+      <div className="stitch-line mt-10 pt-6 space-y-3">
+        {!canContinue && (
+          <p className="text-xs text-charcoal-muted">
+            Continue disabled: select &ldquo;Choose this one&rdquo; on an
+            option above (try-on is optional).
+          </p>
+        )}
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button
+            to={ROUTES.discover}
+            variant="secondary"
+            size="lg"
+            className="min-h-[52px] w-full sm:w-auto"
+          >
+            Back
+          </Button>
+          <Button
+            type="button"
+            size="lg"
+            disabled={!canContinue}
+            onClick={() => navigate(ROUTES.decision)}
+            className="min-h-[52px] w-full sm:w-auto"
+          >
+            Continue
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

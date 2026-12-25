@@ -1,21 +1,27 @@
-"""Gemini vision analysis service for upper-body garment construction (Task J3).
+"""Gemini vision analysis service for upper-body garment construction (Tasks J3, F2).
 
-Detects only:
+Detects:
   - opening_type
   - closure_type
   - neckline_type
   - stretch
+  - category (upper-body GarmentCategory values)
+  - colour
   - per-field confidence (0.0 to 1.0)
 
 Never guesses body or garment measurements from a photo.
-Falls back cleanly to manual entry when GEMINI_API_KEY is missing or the call fails.
+Retries transient 429/500/502/503/network errors, and falls back cleanly to
+manual entry when GEMINI_API_KEY is missing or retries are exhausted.
 """
 
 import base64
 import binascii
+from collections.abc import Callable
+from contextlib import nullcontext
 import json
 import logging
 import os
+import time
 from typing import Any
 
 import httpx
@@ -23,6 +29,7 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 from app.core.errors import AppError
+from app.engines.evaluation_config import EVALUATION_CONFIG
 from app.models.enums import (
     ClosureType,
     NecklineType,
@@ -44,19 +51,32 @@ CORE_DETECTED_FIELDS = (
     "neckline_type",
     "stretch",
 )
+STYLE_DETECTED_FIELDS = (
+    "category",
+    "colour",
+)
+ALL_DETECTED_FIELDS = (*CORE_DETECTED_FIELDS, *STYLE_DETECTED_FIELDS)
 
 # Predictions below this confidence score are coerced to None (unknown).
 LOW_CONFIDENCE_UNKNOWN_THRESHOLD = 0.5
 
+_RETRYABLE_STATUS_CODES = {429, 500, 502, 503}
+_RETRY_BACKOFF_SECONDS = (1.0, 2.0)
+
 _JPEG_MAGIC = b"\xff\xd8\xff"
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
+_UPPER_BODY_CATEGORY_VALUES = sorted(
+    cat.value for cat in EVALUATION_CONFIG.supported_categories
+)
+
 _ANALYSIS_PROMPT = (
-    "You are analyzing a single upper-body garment photograph for accessibility "
-    "and dressing-ease attributes. Return ONLY the JSON object matching the "
-    "provided schema with these four attributes: opening_type, closure_type, "
-    "neckline_type, and stretch, plus a confidence score between 0.0 and 1.0 for "
-    "each attribute in field_confidence. "
+    "You are analyzing a single upper-body garment photograph for accessibility, "
+    "dressing-ease, and style-matching attributes. Return ONLY the JSON object "
+    "matching the provided schema with: category (upper-body garment category), "
+    "colour (short lowercase colour name such as ivory, navy, sage, black), "
+    "opening_type, closure_type, neckline_type, and stretch, plus a confidence "
+    "score between 0.0 and 1.0 for each attribute in field_confidence. "
     "Rules: "
     "1) If an attribute is hidden, ambiguous, or you are unsure, set its value to "
     "null and give a low confidence score. "
@@ -68,6 +88,15 @@ def _build_response_schema() -> dict[str, Any]:
     return {
         "type": "OBJECT",
         "properties": {
+            "category": {
+                "type": "STRING",
+                "enum": _UPPER_BODY_CATEGORY_VALUES,
+                "nullable": True,
+            },
+            "colour": {
+                "type": "STRING",
+                "nullable": True,
+            },
             "opening_type": {
                 "type": "STRING",
                 "enum": [e.value for e in OpeningType],
@@ -92,12 +121,12 @@ def _build_response_schema() -> dict[str, Any]:
                 "type": "OBJECT",
                 "properties": {
                     field_name: {"type": "NUMBER", "nullable": True}
-                    for field_name in CORE_DETECTED_FIELDS
+                    for field_name in ALL_DETECTED_FIELDS
                 },
                 "required": list(CORE_DETECTED_FIELDS),
             },
         },
-        "required": [*CORE_DETECTED_FIELDS, "field_confidence"],
+        "required": [*ALL_DETECTED_FIELDS, "field_confidence"],
     }
 
 
@@ -169,6 +198,8 @@ def _manual_fallback(
 ) -> GarmentAnalysisResponse:
     return GarmentAnalysisResponse(
         image_ref=filename,
+        category=None,
+        colour=None,
         opening_type=None,
         closure_type=None,
         neckline_type=None,
@@ -227,15 +258,25 @@ def _parse_gemini_json(
     cleaned_confidence: dict[str, float] | None = None
     if isinstance(raw_confidence, dict):
         cleaned_confidence = {}
-        for field_name in CORE_DETECTED_FIELDS:
+        for field_name in ALL_DETECTED_FIELDS:
             score = raw_confidence.get(field_name)
             if score is not None:
                 cleaned_confidence[field_name] = score
+
+    raw_colour = parsed.get("colour")
+    normalized_colour: str | None = None
+    if isinstance(raw_colour, str):
+        cleaned_colour = raw_colour.strip().lower()
+        normalized_colour = cleaned_colour or None
+    elif raw_colour is not None:
+        normalized_colour = raw_colour
 
     # Validate strictly against ReferenceGarmentAnalysis schema.
     # Measurements are ALWAYS None — never guessed from the photo.
     candidate_payload: dict[str, Any] = {
         "image_ref": filename,
+        "category": parsed.get("category"),
+        "colour": normalized_colour,
         "opening_type": parsed.get("opening_type"),
         "closure_type": parsed.get("closure_type"),
         "neckline_type": parsed.get("neckline_type"),
@@ -254,8 +295,18 @@ def _parse_gemini_json(
             model_name=model_name,
         )
 
+    # Reject non-upper-body categories if returned despite schema enum.
+    category_val = validated.category
+    if (
+        category_val is not None
+        and category_val not in EVALUATION_CONFIG.supported_categories
+    ):
+        category_val = None
+
     # Coerce unsure (low-confidence) fields to None (unknown).
     final_fields: dict[str, Any] = {
+        "category": category_val,
+        "colour": validated.colour,
         "opening_type": validated.opening_type,
         "closure_type": validated.closure_type,
         "neckline_type": validated.neckline_type,
@@ -263,16 +314,24 @@ def _parse_gemini_json(
     }
     missing: list[str] = []
     final_confidence = dict(validated.field_confidence) if validated.field_confidence else None
-    for field_name in CORE_DETECTED_FIELDS:
+    for field_name in ALL_DETECTED_FIELDS:
         score = final_confidence.get(field_name) if final_confidence else None
         if score is not None and score < LOW_CONFIDENCE_UNKNOWN_THRESHOLD:
             final_fields[field_name] = None
-        if final_fields[field_name] is None:
-            missing.append(field_name)
+        if field_name in CORE_DETECTED_FIELDS:
+            if final_fields[field_name] is None:
+                missing.append(field_name)
+        elif field_name in parsed or (
+            final_confidence is not None and field_name in final_confidence
+        ):
+            if final_fields[field_name] is None:
+                missing.append(field_name)
 
     uncertainty = _uncertainty_for_missing_count(len(missing))
     return GarmentAnalysisResponse(
         image_ref=filename,
+        category=final_fields["category"],
+        colour=final_fields["colour"],
         opening_type=final_fields["opening_type"],
         closure_type=final_fields["closure_type"],
         neckline_type=final_fields["neckline_type"],
@@ -299,8 +358,9 @@ def analyze_garment_image(
     mime_type: str,
     filename: str | None = None,
     http_client: httpx.Client | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> GarmentAnalysisResponse:
-    """Validate an uploaded JPEG/PNG and call Gemini, with manual-entry fallback."""
+    """Validate an uploaded JPEG/PNG and call Gemini, with retries and manual fallback."""
     image_bytes = decode_and_validate_image(image_base64, mime_type)
 
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip() or None
@@ -345,20 +405,51 @@ def analyze_garment_image(
         "x-goog-api-key": api_key,
     }
 
-    try:
-        if http_client is not None:
-            response = http_client.post(url, json=payload, headers=headers)
-        else:
-            with httpx.Client(timeout=timeout_seconds) as client:
-                response = client.post(url, json=payload, headers=headers)
-    except httpx.HTTPError as exc:
-        logger.warning("Gemini API request failed: %s", type(exc).__name__)
-        return _manual_fallback(
-            "Gemini API request failed. Enter garment details manually.",
-            filename=filename,
-            model_name=model_name,
-        )
+    max_attempts = len(_RETRY_BACKOFF_SECONDS) + 1
+    client_cm = (
+        nullcontext(http_client)
+        if http_client is not None
+        else httpx.Client(timeout=timeout_seconds)
+    )
+    response: httpx.Response | None = None
+    last_error_name: str | None = None
 
+    with client_cm as client:
+        for attempt in range(max_attempts):
+            try:
+                response = client.post(url, json=payload, headers=headers)
+            except httpx.HTTPError as exc:
+                last_error_name = type(exc).__name__
+                logger.warning(
+                    "Gemini API request failed (attempt %d/%d): %s",
+                    attempt + 1,
+                    max_attempts,
+                    last_error_name,
+                )
+                if attempt < len(_RETRY_BACKOFF_SECONDS):
+                    sleep_fn(_RETRY_BACKOFF_SECONDS[attempt])
+                    continue
+                return _manual_fallback(
+                    "Gemini API request failed. Enter garment details manually.",
+                    filename=filename,
+                    model_name=model_name,
+                )
+
+            if (
+                response.status_code in _RETRYABLE_STATUS_CODES
+                and attempt < len(_RETRY_BACKOFF_SECONDS)
+            ):
+                logger.warning(
+                    "Gemini API returned transient status %s (attempt %d/%d); retrying.",
+                    response.status_code,
+                    attempt + 1,
+                    max_attempts,
+                )
+                sleep_fn(_RETRY_BACKOFF_SECONDS[attempt])
+                continue
+            break
+
+    assert response is not None
     if response.status_code != 200:
         logger.warning("Gemini API returned non-200 status: %s", response.status_code)
         return _manual_fallback(

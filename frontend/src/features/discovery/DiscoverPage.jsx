@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Badge,
   Button,
@@ -7,37 +7,33 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
-  OptionGroup,
   PageHeader,
 } from "../../components/ui";
 import { ROUTES } from "../../config/navigation";
 import {
-  evaluateGarment,
   fetchListings,
+  rankRecommendations,
   resolveListingImageUrl,
 } from "../../services/api";
-import {
-  hasSavedProfile,
-  loadProfileFromStorage,
-  toEvaluationProfilePayload,
-} from "../profile/profileStorage";
+import { useJourney } from "../journey/JourneyContext";
+import { toEvaluationProfilePayload } from "../profile/profileStorage";
 
 const MAX_COMPARE_SELECTION = 3;
 const VALID_ROUTE_FILTERS = new Set(["all", "own", "preowned", "rental", "new"]);
 
 const ROUTE_FILTER_OPTIONS = [
   { value: "all", label: "All routes" },
-  { value: "own", label: "Own" },
+  { value: "own", label: "Adapt Existing" },
   { value: "preowned", label: "Pre-owned" },
-  { value: "rental", label: "Rental" },
-  { value: "new", label: "New" },
+  { value: "rental", label: "Rent" },
+  { value: "new", label: "Buy New" },
 ];
 
 const ROUTE_BADGE_LABELS = {
-  own: "Own",
+  own: "Adapt Existing",
   preowned: "Pre-owned",
-  rental: "Rental",
-  new: "New",
+  rental: "Rent",
+  new: "Buy New",
 };
 
 function verdictTone(status) {
@@ -68,10 +64,10 @@ function formatInr(value) {
   return `INR ${Number(value).toFixed(2)}`;
 }
 
-function toEvaluationRequestPayload(listingRow, profilePayload) {
+function toCandidateInput(listingRow) {
   const g = listingRow.garment || {};
   return {
-    profile: profilePayload,
+    id: listingRow.id,
     garment: {
       name: g.name,
       description: g.description ?? null,
@@ -118,222 +114,230 @@ function toEvaluationRequestPayload(listingRow, profilePayload) {
   };
 }
 
-function getExclusionReasons(evaluation) {
-  const reasons = [];
-  if (evaluation.dressing_status === "blocked") {
-    const blocked = (evaluation.dressing?.checks || [])
-      .filter((c) => c.status === "blocked")
-      .map((c) => c.reason);
-    reasons.push(blocked[0] || "Dressing is blocked for your profile.");
-  }
-  if (evaluation.size_status === "tight") {
-    const tight = (evaluation.size?.dimensions || [])
-      .filter((d) => d.status === "tight")
-      .map((d) => d.reason);
-    reasons.push(tight[0] || "Garment ease is tight.");
-  }
-  if (evaluation.budget_status === "over") {
-    reasons.push(
-      evaluation.budget?.reasons?.[0] || "Total cost exceeds your budget."
-    );
-  }
-  return reasons;
-}
-
-function ListingResultCard({
-  item,
-  evaluation,
+function ShopGarmentCard({
+  rankedItem,
   isSelected,
   atSelectionLimit,
   onToggleSelect,
-  demoAction,
-  onDemoAction,
 }) {
-  const garment = item.garment || {};
+  const [reasonsOpen, setReasonsOpen] = useState(false);
+
+  const garment = rankedItem.garment || {};
+  const listing = rankedItem.listing || {};
+  const evaluation = rankedItem.evaluation || {};
   const imageUrl = resolveListingImageUrl(garment.images?.[0]);
-  const isRental = item.channel === "rental" || item.route === "rental";
-  const isOwn = item.route === "own";
-  const priceValue = isRental ? item.rental_price_inr : item.purchase_price_inr;
+  const isRental = listing.channel === "rental" || listing.route === "rental";
+  const priceValue = isRental
+    ? listing.rental_price_inr
+    : listing.purchase_price_inr;
+  const alterations = evaluation.suggested_alterations || [];
+  const isClosestYes =
+    !rankedItem.excluded &&
+    evaluation.dressing_status === "needs_change" &&
+    alterations.length > 0;
+  const reasons = evaluation.reasons || [];
 
   return (
-    <Card
-      className={`flex flex-col gap-4 ${
-        isSelected ? "border-forest ring-1 ring-forest/30" : ""
+    <article
+      className={`flex flex-col overflow-hidden rounded-2xl border bg-surface transition-colors ${
+        isSelected
+          ? "border-forest ring-2 ring-forest/25"
+          : isClosestYes
+            ? "border-forest/70 ring-1 ring-forest/15"
+            : "border-sand/90"
       }`}
     >
-      {imageUrl && (
-        <div className="overflow-hidden rounded-xl border border-sand/80 bg-ivory">
+      {/* Image-led product header */}
+      <div className="relative aspect-[4/5] w-full bg-ivory border-b border-sand/60 overflow-hidden">
+        {imageUrl ? (
           <img
             src={imageUrl}
-            alt={garment.name || "Sample garment"}
-            className="h-48 w-full object-contain p-2"
+            alt={garment.name || "Garment listing"}
+            className="h-full w-full object-contain p-4"
             loading="lazy"
           />
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="accent">
-            {ROUTE_BADGE_LABELS[item.route] ||
-              formatLabel(item.route || item.channel)}
-          </Badge>
-          {item.is_sample && <Badge tone="neutral">Sample Listing</Badge>}
-        </div>
-        <Badge tone="solid">Live Evaluation</Badge>
-      </div>
-
-      <div>
-        <h3 className="font-serif text-xl font-normal text-charcoal leading-snug">
-          {garment.name}
-        </h3>
-        <p className="mt-1 text-xs text-charcoal-muted">
-          Category: {formatLabel(garment.category)} · Size:{" "}
-          {item.size_label || "Not specified"}
-        </p>
-      </div>
-
-      <div className="rounded-xl border border-sand/70 bg-ivory/60 p-3 text-sm space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-charcoal-muted">
-            {isRental ? "Rental fee" : "Price"}
-          </span>
-          <strong className="text-charcoal">{formatInr(priceValue)}</strong>
-        </div>
-        {Number(evaluation.budget?.estimated_alteration_cost_inr) > 0 && (
-          <div className="flex items-center justify-between gap-2 text-xs text-charcoal-muted">
-            <span>Sample alterations</span>
-            <span>
-              {formatInr(evaluation.budget.estimated_alteration_cost_inr)}
-            </span>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center p-6 text-center text-xs text-charcoal-muted">
+            No listing image
           </div>
         )}
-        {isRental &&
-          item.security_deposit_inr !== null &&
-          item.security_deposit_inr !== undefined && (
-            <div className="flex items-center justify-between gap-2 text-xs text-amber-900">
-              <span>Deposit (separate)</span>
-              <strong>{formatInr(item.security_deposit_inr)}</strong>
-            </div>
+
+        <div className="absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            <Badge tone="accent">
+              {ROUTE_BADGE_LABELS[listing.route] ||
+                formatLabel(listing.route || listing.channel)}
+            </Badge>
+            {rankedItem.id === "user-own-garment" ||
+            (!listing.is_sample && listing.route === "own") ? (
+              <Badge tone="solid">Your Own Garment</Badge>
+            ) : (
+              listing.is_sample && <Badge tone="neutral">Sample Listing</Badge>
+            )}
+          </div>
+          {isClosestYes && (
+            <Badge tone="solid">The Closest Yes</Badge>
           )}
-      </div>
-
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-lg border border-sand/60 bg-ivory p-2">
-          <p className="text-[10px] uppercase tracking-wider text-charcoal-muted">
-            Size
-          </p>
-          <Badge
-            tone={verdictTone(evaluation.size_status)}
-            className="mt-1 px-2 py-0.5 text-[10px]"
-          >
-            {formatLabel(evaluation.size_status)}
-          </Badge>
-        </div>
-        <div className="rounded-lg border border-sand/60 bg-ivory p-2">
-          <p className="text-[10px] uppercase tracking-wider text-charcoal-muted">
-            Dressing
-          </p>
-          <Badge
-            tone={verdictTone(evaluation.dressing_status)}
-            className="mt-1 px-2 py-0.5 text-[10px]"
-          >
-            {formatLabel(evaluation.dressing_status)}
-          </Badge>
-        </div>
-        <div className="rounded-lg border border-sand/60 bg-ivory p-2">
-          <p className="text-[10px] uppercase tracking-wider text-charcoal-muted">
-            Budget
-          </p>
-          <Badge
-            tone={verdictTone(evaluation.budget_status)}
-            className="mt-1 px-2 py-0.5 text-[10px]"
-          >
-            {formatLabel(evaluation.budget_status)}
-          </Badge>
         </div>
       </div>
 
-      <ul className="list-disc space-y-1 pl-5 text-xs text-charcoal-muted leading-relaxed">
-        {(evaluation.reasons || []).slice(0, 5).map((reason) => (
-          <li key={reason}>{reason}</li>
-        ))}
-      </ul>
+      {/* Product body */}
+      <div className="flex flex-1 flex-col gap-3.5 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-xl font-normal text-charcoal leading-snug">
+              {garment.name}
+            </h3>
+            <p className="mt-1 text-xs text-charcoal-muted">
+              {formatLabel(garment.category)} · Size{" "}
+              {listing.size_label || "Not listed"} · Style{" "}
+              {Math.round((rankedItem.style_similarity_score || 0) * 100)}%
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="text-sm font-semibold text-charcoal">
+              {formatInr(priceValue)}
+            </p>
+            <p className="text-[11px] text-charcoal-muted">
+              {isRental ? "Rental fee" : "Price"}
+            </p>
+          </div>
+        </div>
 
-      <div className="mt-auto space-y-2 pt-2">
-        <Button
-          type="button"
-          size="md"
-          variant={isSelected ? "primary" : "secondary"}
-          disabled={!isSelected && atSelectionLimit}
-          aria-pressed={isSelected}
-          onClick={() => onToggleSelect(item.id)}
-          className="min-h-[48px] w-full"
-        >
-          {isSelected
-            ? "Selected for Compare"
-            : atSelectionLimit
-              ? "Max 3 Selected"
-              : "Select for Compare"}
-        </Button>
+        {/* Deposit and alteration cost kept separate */}
+        {(isRental &&
+          listing.security_deposit_inr !== null &&
+          listing.security_deposit_inr !== undefined) ||
+        Number(evaluation.budget?.estimated_alteration_cost_inr) > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-charcoal-muted">
+            {Number(evaluation.budget?.estimated_alteration_cost_inr) > 0 && (
+              <span>
+                Est. alteration:{" "}
+                <strong className="text-charcoal">
+                  {formatInr(evaluation.budget.estimated_alteration_cost_inr)}
+                </strong>
+              </span>
+            )}
+            {isRental &&
+              listing.security_deposit_inr !== null &&
+              listing.security_deposit_inr !== undefined && (
+                <span className="text-amber-900">
+                  Deposit (separate):{" "}
+                  <strong>{formatInr(listing.security_deposit_inr)}</strong>
+                </span>
+              )}
+          </div>
+        ) : null}
 
-        {!isOwn && (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                onDemoAction(item.id, isRental ? "rent" : "buy")
-              }
-              className="min-h-[44px] w-full"
-            >
-              {isRental ? "Simulate Rent (Demo)" : "Simulate Buy (Demo)"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => onDemoAction(item.id, "reserve")}
-              className="min-h-[44px] w-full border border-sand"
-            >
-              Simulate Reserve (Demo)
-            </Button>
+        {/* Compact size, dressing, and budget swing tags */}
+        <div className="flex flex-wrap gap-1.5">
+          <Badge swingTag tone={verdictTone(evaluation.size_status)}>
+            Size: {formatLabel(evaluation.size_status)}
+          </Badge>
+          <Badge swingTag tone={verdictTone(evaluation.dressing_status)}>
+            Dressing: {formatLabel(evaluation.dressing_status)}
+          </Badge>
+          <Badge swingTag tone={verdictTone(evaluation.budget_status)}>
+            Budget: {formatLabel(evaluation.budget_status)}
+          </Badge>
+        </div>
+
+        {rankedItem.has_unknowns && (
+          <p className="text-xs text-amber-900">
+            Unknowns flagged:{" "}
+            {(rankedItem.unknown_flags || []).map(formatLabel).join(", ")}
+          </p>
+        )}
+
+        {/* Strongest emphasis for Closest Yes items: state the one change and cost */}
+        {isClosestYes && (
+          <div className="rounded-xl border border-forest/35 bg-forest/8 p-3.5 text-xs space-y-1">
+            <p className="font-semibold text-forest">
+              The Closest Yes — One change makes this work
+            </p>
+            <p className="text-sm font-medium text-charcoal">
+              {alterations[0].title}
+            </p>
+            <p className="text-charcoal-muted">
+              Sample cost: {formatInr(alterations[0].estimated_cost_inr)}
+            </p>
           </div>
         )}
 
-        {demoAction && (
-          <p
-            role="status"
-            aria-live="polite"
-            className="rounded-lg border border-forest/30 bg-forest/5 px-3 py-2 text-xs text-forest"
-          >
-            <strong>Demo only:</strong>{" "}
-            {demoAction === "buy"
-              ? "Simulated purchase recorded (no payment or account used)."
-              : demoAction === "rent"
-                ? "Simulated rental recorded (no payment or account used)."
-                : "Simulated reservation held for this session (no payment or account used)."}
-          </p>
+        {/* Reasons expand on demand */}
+        {reasons.length > 0 && (
+          <div className="stitch-line pt-2.5">
+            <button
+              type="button"
+              aria-expanded={reasonsOpen}
+              onClick={() => setReasonsOpen((prev) => !prev)}
+              className="min-h-[36px] text-xs font-medium text-forest hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+            >
+              {reasonsOpen
+                ? "Hide fit & dressing reasons"
+                : `Why this matches (${reasons.length})`}
+            </button>
+            {reasonsOpen && (
+              <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-charcoal-muted leading-relaxed">
+                {reasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
+
+        <div className="mt-auto pt-2">
+          <Button
+            type="button"
+            size="md"
+            variant={isSelected ? "primary" : "secondary"}
+            disabled={!isSelected && atSelectionLimit}
+            aria-pressed={isSelected}
+            onClick={() => onToggleSelect(rankedItem.id)}
+            className="min-h-[48px] w-full"
+          >
+            {isSelected
+              ? "Selected for Compare"
+              : atSelectionLimit
+                ? "Max 3 Selected"
+                : "Select to Compare"}
+          </Button>
+        </div>
       </div>
-    </Card>
+    </article>
   );
 }
 
 export default function DiscoverPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialRouteParam = searchParams.get("route") || "all";
   const selectedRoute = VALID_ROUTE_FILTERS.has(initialRouteParam)
     ? initialRouteParam
     : "all";
 
-  const [evaluatedItems, setEvaluatedItems] = useState([]);
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [demoActions, setDemoActions] = useState({});
+  const {
+    journey,
+    activeProfile,
+    setSelectedIds,
+    dismissInvalidationNotice,
+  } = useJourney();
+
+  const activeReference = journey.confirmedReference;
+  const selectedIds = journey.selectedIds || [];
+  const canContinue = selectedIds.length >= 1 && selectedIds.length <= 3;
+
+  const [rankingResult, setRankingResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  const [showExcluded, setShowExcluded] = useState(false);
+
+  const profilePayload = useMemo(
+    () => toEvaluationProfilePayload(activeProfile),
+    [activeProfile]
+  );
 
   function handleRouteChange(nextRoute) {
     if (nextRoute === "all") {
@@ -342,57 +346,6 @@ export default function DiscoverPage() {
       setSearchParams({ route: nextRoute });
     }
   }
-
-  function handleDemoAction(listingId, actionType) {
-    setDemoActions((prev) => ({ ...prev, [listingId]: actionType }));
-  }
-
-  const profileExists = hasSavedProfile();
-  const profilePayload = useMemo(
-    () => toEvaluationProfilePayload(loadProfileFromStorage()),
-    []
-  );
-
-  const loadAndEvaluate = useCallback(
-    async (routeValue, signal) => {
-      setLoading(true);
-      setError("");
-      try {
-        const params = routeValue === "all" ? {} : { route: routeValue };
-        const rows = await fetchListings(params, signal);
-        const list = Array.isArray(rows) ? rows : [];
-
-        const results = await Promise.all(
-          list.map(async (item) => {
-            const evaluation = await evaluateGarment(
-              toEvaluationRequestPayload(item, profilePayload),
-              signal
-            );
-            return {
-              item,
-              evaluation,
-              exclusionReasons: getExclusionReasons(evaluation),
-            };
-          })
-        );
-        setEvaluatedItems(results);
-      } catch (err) {
-        if (err.name === "AbortError") return;
-        setError(
-          err?.message || "Could not load and evaluate listings from backend."
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    [profilePayload]
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    loadAndEvaluate(selectedRoute, controller.signal);
-    return () => controller.abort();
-  }, [selectedRoute, reloadTick, loadAndEvaluate]);
 
   function toggleCompareSelection(listingId) {
     setSelectedIds((prev) => {
@@ -406,107 +359,154 @@ export default function DiscoverPage() {
     });
   }
 
-  const eligible = evaluatedItems.filter(
-    (entry) => entry.exclusionReasons.length === 0
-  );
-  const excluded = evaluatedItems.filter(
-    (entry) => entry.exclusionReasons.length > 0
+  const loadAndRank = useCallback(
+    async (routeValue, refObj, signal) => {
+      setLoading(true);
+      setError("");
+      try {
+        const params = routeValue === "all" ? {} : { route: routeValue };
+        const rows = await fetchListings(params, signal);
+        const list = Array.isArray(rows) ? rows : [];
+        const candidates = list.map(toCandidateInput);
+
+        if (
+          refObj?.own_garment &&
+          (routeValue === "all" || routeValue === "own")
+        ) {
+          candidates.unshift(refObj.own_garment);
+        }
+
+        if (candidates.length === 0) {
+          setRankingResult({ recommendations: [], excluded: [] });
+          return;
+        }
+
+        const ranked = await rankRecommendations(
+          {
+            profile: profilePayload,
+            reference: refObj
+              ? {
+                  category: refObj.category || null,
+                  colour: refObj.colour || null,
+                  neckline_type: refObj.neckline_type || null,
+                }
+              : {},
+            candidates,
+            limit: 50,
+          },
+          signal
+        );
+        setRankingResult(ranked);
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        setError(
+          err?.message || "Could not load garment matches right now."
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [profilePayload]
   );
 
-  const compareHref =
-    selectedIds.length > 0
-      ? `${ROUTES.compare}?ids=${encodeURIComponent(selectedIds.join(","))}`
-      : ROUTES.compare;
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAndRank(selectedRoute, activeReference, controller.signal);
+    return () => controller.abort();
+  }, [selectedRoute, activeReference, reloadTick, loadAndRank]);
+
+  const eligible = rankingResult?.recommendations || [];
+  const excluded = rankingResult?.excluded || [];
+  const totalCount = eligible.length + excluded.length;
+
+  const selectedItems = useMemo(() => {
+    const allItems = [...eligible, ...excluded];
+    return selectedIds
+      .map((id) => allItems.find((item) => item.id === id))
+      .filter(Boolean);
+  }, [eligible, excluded, selectedIds]);
 
   return (
-    <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16 lg:px-10">
+    <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8 sm:py-14 lg:px-10">
       <PageHeader
-        eyebrow="Results Board · All Four Routes"
-        title="Discover garments evaluated for your profile."
-        description="Real listings evaluated by the deterministic J2 service using your browser-only profile (never stored in the database). Select up to 3 options to compare side by side."
-        statusLabel="Real Listings · Live J2 Evaluation"
-        actions={
-          <>
-            <Button to={ROUTES.profile} variant="secondary" size="lg">
-              {profileExists ? "Edit Profile" : "Set Up Profile"}
-            </Button>
-            <Button to={compareHref} size="lg">
-              {selectedIds.length > 0
-                ? `Compare Selected (${selectedIds.length}/${MAX_COMPARE_SELECTION})`
-                : "Open Compare"}
-            </Button>
-          </>
+        eyebrow="Step 4 · Shop your matches"
+        title="Recommendations across all four routes."
+        description="Ranked by style similarity, dressing ease, size fit, and total budget. Pick up to 3 garments to compare side by side."
+        statusLabel={
+          journey.sampleMode ? "Sample Mode" : "Personalised Fit Check"
         }
       />
 
-      {!profileExists && (
-        <Card padding="sm" className="mb-8 border-amber-300 bg-amber-50/80">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-sm text-amber-950">
-              <p className="font-medium">
-                No dressing profile saved in this browser yet
-              </p>
-              <p className="mt-1">
-                Evaluations currently treat missing measurements, dressing
-                needs, and budget as <strong>unknown</strong> (with{" "}
-                <code>implanted_device = unknown</code>). Your profile stays in{" "}
-                <code>localStorage</code> only.
-              </p>
-            </div>
+      {journey.invalidationNotice && (
+        <Card padding="sm" className="mb-6 border-amber-300 bg-amber-50/80">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-sm text-amber-950">
+            <p>{journey.invalidationNotice}</p>
             <Button
-              to={ROUTES.profile}
-              size="md"
-              className="min-h-[48px] shrink-0"
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={dismissInvalidationNotice}
             >
-              Create Browser Profile
+              Dismiss
             </Button>
           </div>
         </Card>
       )}
 
-      {/* Route Filter Controls */}
-      <Card className="mb-8 space-y-4">
-        <OptionGroup
-          legend="Filter by route"
-          name="discover_route_filter"
-          options={ROUTE_FILTER_OPTIONS}
-          value={selectedRoute}
-          onChange={handleRouteChange}
-          columnsClass="grid-cols-2 sm:grid-cols-5"
-        />
-        {selectedIds.length > 0 && (
-          <div className="flex flex-col gap-3 border-t border-sand/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-charcoal">
-              <strong>{selectedIds.length}</strong> of{" "}
-              {MAX_COMPARE_SELECTION} options selected for comparison.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button to={compareHref} size="md" className="min-h-[48px]">
-                Compare Selected ({selectedIds.length})
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="md"
-                onClick={() => setSelectedIds([])}
-                className="min-h-[48px]"
-              >
-                Clear Selection
-              </Button>
+      {/* Compact reference bar + route filters */}
+      <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-sand bg-surface p-4 sm:p-5">
+        {activeReference && (
+          <div className="stitch-line-bottom pb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="accent">Reference</Badge>
+              {activeReference.is_sample && (
+                <Badge tone="neutral">Sample Garment</Badge>
+              )}
+              <strong className="text-charcoal">{activeReference.name}</strong>
+              <span className="text-xs text-charcoal-muted">
+                · {formatLabel(activeReference.category)} ·{" "}
+                {activeReference.colour || "any colour"}
+              </span>
             </div>
+            <Button to={ROUTES.confirm} variant="secondary" size="sm">
+              Change garment
+            </Button>
           </div>
         )}
-      </Card>
 
-      {/* Loading State */}
+        <div
+          role="group"
+          aria-label="Filter by route"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {ROUTE_FILTER_OPTIONS.map((opt) => {
+            const active = selectedRoute === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleRouteChange(opt.value)}
+                className={`min-h-[44px] rounded-full border px-4 py-2 text-sm font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest ${
+                  active
+                    ? "border-forest bg-forest text-ivory"
+                    : "border-sand bg-ivory text-charcoal hover:border-forest hover:text-forest"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {loading && (
         <LoadingState
-          label="Evaluating listings across routes..."
-          description="Fetching real listings and running deterministic size, dressing, alteration, and budget checks."
+          label="Finding your best matches..."
+          description="Checking size fit, dressing ease, alterations, and budget for each garment."
         />
       )}
 
-      {/* Error State */}
       {!loading && error && (
         <ErrorState
           title="Could not evaluate listings"
@@ -515,130 +515,230 @@ export default function DiscoverPage() {
         />
       )}
 
-      {/* Empty State */}
-      {!loading && !error && evaluatedItems.length === 0 && (
+      {!loading && !error && totalCount === 0 && (
         <EmptyState
           badge="No Listings Found"
-          title="No listings match this route yet"
-          description="Seed the database with sample garments (`python -m app.database.seed`) or switch back to All routes."
+          title="No listings match right now"
+          description="Adjust your profile, change your reference garment, or switch back to all routes."
           action={
-            selectedRoute !== "all" ? (
+            <div className="flex flex-wrap justify-center gap-3">
               <Button
-                type="button"
+                to={ROUTES.profile}
+                variant="primary"
                 size="lg"
-                onClick={() => handleRouteChange("all")}
                 className="min-h-[48px]"
               >
-                Show All Routes
+                Edit profile
               </Button>
-            ) : (
-              <Button to={ROUTES.compare} variant="secondary" size="lg">
-                Open Compare
+              <Button
+                to={ROUTES.analyze}
+                variant="secondary"
+                size="lg"
+                className="min-h-[48px]"
+              >
+                Change garment
               </Button>
-            )
+              {selectedRoute !== "all" && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="lg"
+                  onClick={() => handleRouteChange("all")}
+                  className="min-h-[48px]"
+                >
+                  Show all routes
+                </Button>
+              )}
+            </div>
           }
         />
       )}
 
-      {/* Eligible Results Board */}
-      {!loading && !error && evaluatedItems.length > 0 && (
-        <div className="space-y-12">
+      {!loading && !error && totalCount > 0 && (
+        <div className="space-y-10">
           <section className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-serif text-2xl font-normal text-charcoal">
-                Matching options ({eligible.length})
+                Matching garments ({eligible.length})
               </h2>
               <span className="text-xs text-charcoal-muted">
-                Evaluated {evaluatedItems.length} listing(s)
+                Evaluated {totalCount} listing(s)
               </span>
             </div>
 
             {eligible.length === 0 ? (
               <EmptyState
-                badge="All Filtered Out"
-                title="Every listing in this route was excluded"
-                description="Review the excluded options below, select All routes, or update your profile measurements and budget."
+                badge="No Matches"
+                title="No garments matched this filter"
+                description="Every evaluated garment in this route was excluded for tight fit, blocked dressing, or budget. Edit your profile or try another garment."
                 action={
                   <div className="flex flex-wrap justify-center gap-3">
-                    {selectedRoute !== "all" && (
-                      <Button
-                        type="button"
-                        size="lg"
-                        onClick={() => handleRouteChange("all")}
-                        className="min-h-[48px]"
-                      >
-                        Show All Routes
-                      </Button>
-                    )}
                     <Button
                       to={ROUTES.profile}
+                      variant="primary"
+                      size="lg"
+                      className="min-h-[48px]"
+                    >
+                      Edit profile
+                    </Button>
+                    <Button
+                      to={ROUTES.analyze}
                       variant="secondary"
                       size="lg"
                       className="min-h-[48px]"
                     >
-                      Edit Profile
+                      Change garment
                     </Button>
+                    {selectedRoute !== "all" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="lg"
+                        onClick={() => handleRouteChange("all")}
+                        className="min-h-[48px]"
+                      >
+                        Show all routes
+                      </Button>
+                    )}
                   </div>
                 }
               />
             ) : (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {eligible.map(({ item, evaluation }) => (
-                  <ListingResultCard
-                    key={item.id}
-                    item={item}
-                    evaluation={evaluation}
-                    isSelected={selectedIds.includes(item.id)}
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {eligible.map((rankedItem) => (
+                  <ShopGarmentCard
+                    key={rankedItem.id}
+                    rankedItem={rankedItem}
+                    isSelected={selectedIds.includes(rankedItem.id)}
                     atSelectionLimit={selectedIds.length >= MAX_COMPARE_SELECTION}
                     onToggleSelect={toggleCompareSelection}
-                    demoAction={demoActions[item.id]}
-                    onDemoAction={handleDemoAction}
                   />
                 ))}
               </div>
             )}
           </section>
 
-          {/* Excluded Options Section */}
+          {/* Collapsed excluded items section */}
           {excluded.length > 0 && (
-            <section className="space-y-5 border-t border-sand/80 pt-10">
-              <div>
-                <h2 className="font-serif text-2xl font-normal text-charcoal">
-                  Excluded options ({excluded.length})
-                </h2>
-                <p className="mt-1 text-sm text-charcoal-muted">
-                  Separated because J2 evaluation flagged blocked dressing, tight
-                  size, or over-budget pricing.
-                </p>
+            <section className="stitch-line pt-8 space-y-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="font-serif text-xl font-normal text-charcoal">
+                    Excluded options ({excluded.length})
+                  </h2>
+                  <p className="mt-1 text-sm text-charcoal-muted">
+                    Hidden from recommendations because of blocked dressing,
+                    tight fit, or over-budget pricing.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  aria-expanded={showExcluded}
+                  onClick={() => setShowExcluded((prev) => !prev)}
+                  className="min-h-[48px] shrink-0"
+                >
+                  {showExcluded
+                    ? "Hide excluded options"
+                    : `Show excluded options (${excluded.length})`}
+                </Button>
               </div>
 
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {excluded.map(({ item, evaluation, exclusionReasons }) => (
-                  <div key={item.id} className="space-y-2">
-                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-950">
-                      <strong className="uppercase tracking-wider">
-                        Excluded why:
-                      </strong>{" "}
-                      {exclusionReasons.join(" ")}
+              {showExcluded && (
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  {excluded.map((rankedItem) => (
+                    <div key={rankedItem.id} className="space-y-2">
+                      <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-950">
+                        <strong>Excluded:</strong>{" "}
+                        {(rankedItem.exclusion_reasons || []).join(" ")}
+                      </div>
+                      <ShopGarmentCard
+                        rankedItem={rankedItem}
+                        isSelected={selectedIds.includes(rankedItem.id)}
+                        atSelectionLimit={
+                          selectedIds.length >= MAX_COMPARE_SELECTION
+                        }
+                        onToggleSelect={toggleCompareSelection}
+                      />
                     </div>
-                    <ListingResultCard
-                      item={item}
-                      evaluation={evaluation}
-                      isSelected={selectedIds.includes(item.id)}
-                      atSelectionLimit={
-                        selectedIds.length >= MAX_COMPARE_SELECTION
-                      }
-                      onToggleSelect={toggleCompareSelection}
-                      demoAction={demoActions[item.id]}
-                      onDemoAction={handleDemoAction}
-                    />
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
         </div>
       )}
+
+      {/* Sticky comparison tray (up to 3 selections + Compare) */}
+      <div
+        role="region"
+        aria-label="Compare tray"
+        className="sticky bottom-3 z-30 mt-10 rounded-2xl border border-forest/35 bg-ivory/95 p-4 shadow-md backdrop-blur-sm"
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              to={ROUTES.profile}
+              variant="secondary"
+              size="md"
+              className="min-h-[48px]"
+            >
+              Back
+            </Button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedItems.length === 0 ? (
+                <p className="text-sm text-charcoal-muted">
+                  Select 1 to 3 garments above to compare.
+                </p>
+              ) : (
+                selectedItems.map((item) => (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-2 rounded-full border border-forest/30 bg-surface px-3 py-1.5 text-xs font-medium text-charcoal"
+                  >
+                    <span className="max-w-[140px] truncate">
+                      {item.garment?.name || item.id}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.garment?.name || item.id} from compare`}
+                      onClick={() => toggleCompareSelection(item.id)}
+                      className="text-charcoal-muted hover:text-rose-700 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {selectedIds.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds([])}
+                className="min-h-[44px]"
+              >
+                Clear ({selectedIds.length}/{MAX_COMPARE_SELECTION})
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="lg"
+              disabled={!canContinue}
+              onClick={() => navigate(ROUTES.compare)}
+              className="min-h-[48px] w-full sm:w-auto"
+            >
+              Compare ({selectedIds.length}/{MAX_COMPARE_SELECTION})
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -9,6 +9,7 @@ Security & privacy rules:
 - MOCK_TRYON=true returns a clearly labelled mock SVG preview without calling Clothsy.
 """
 
+import base64
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ from uuid import uuid4
 import httpx
 
 from app.core.errors import AppError
+from app.database.seed import SAMPLE_IMAGES_DIR
 from app.features.analysis.service import decode_and_validate_image
 from app.models.enums import TryOnStatus
 from app.schemas.try_on import TryOnError
@@ -512,12 +514,67 @@ def _build_failed_response(
     )
 
 
+def resolve_sample_garment_image(
+    garment_image_ref: str,
+    images_dir: Path = SAMPLE_IMAGES_DIR,
+) -> tuple[bytes, str]:
+    """Load and validate a committed JPEG/PNG from sample-images/ for try-on."""
+    cleaned = garment_image_ref.strip()
+    if not cleaned.startswith("sample-images/") or ".." in cleaned:
+        raise AppError(
+            "garment_image_ref must point to a committed file inside sample-images/.",
+            status_code=400,
+            code="INVALID_IMAGE_REF",
+        )
+
+    filename = cleaned[len("sample-images/") :]
+    if not filename or "/" in filename or "\\" in filename:
+        raise AppError(
+            "Invalid sample-images filename.",
+            status_code=400,
+            code="INVALID_IMAGE_REF",
+        )
+
+    base_dir = images_dir.resolve()
+    candidate = (base_dir / filename).resolve()
+    if not candidate.is_relative_to(base_dir) or not candidate.is_file():
+        raise AppError(
+            f"Sample garment image '{filename}' was not found.",
+            status_code=404,
+            code="IMAGE_NOT_FOUND",
+        )
+
+    suffix = candidate.suffix.lower()
+    if suffix == ".svg":
+        raise AppError(
+            "Placeholder SVG illustrations cannot be sent to Clothsy AI. "
+            "Upload a JPEG/PNG garment photo or use View Saved Sample Preview.",
+            status_code=400,
+            code="UNSUPPORTED_IMAGE",
+        )
+    if suffix in (".jpg", ".jpeg"):
+        mime_type = "image/jpeg"
+    elif suffix == ".png":
+        mime_type = "image/png"
+    else:
+        raise AppError(
+            FRIENDLY_ERROR_MESSAGES["UNSUPPORTED_IMAGE"],
+            status_code=400,
+            code="UNSUPPORTED_IMAGE",
+        )
+
+    raw_bytes = candidate.read_bytes()
+    b64 = base64.b64encode(raw_bytes).decode("ascii")
+    return decode_and_validate_image(b64, mime_type), mime_type
+
+
 def run_tryon(
     *,
     person_image_base64: str,
     person_mime_type: str,
-    garment_image_base64: str,
-    garment_mime_type: str,
+    garment_image_base64: str | None = None,
+    garment_mime_type: str | None = None,
+    garment_image_ref: str | None = None,
     title: str,
     garment_id: str | None = None,
     consent_confirmed: bool,
@@ -525,6 +582,7 @@ def run_tryon(
     visitor_id: str | None = None,
     http_client: httpx.Client | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
+    sample_images_dir: Path = SAMPLE_IMAGES_DIR,
 ) -> TryOnResultResponse:
     """Validate, cache-check, optionally mock, or execute Clothsy try-on flow."""
     if not consent_confirmed or not adult_confirmation:
@@ -535,14 +593,26 @@ def run_tryon(
         )
 
     person_bytes = decode_and_validate_image(person_image_base64, person_mime_type)
-    garment_bytes = decode_and_validate_image(garment_image_base64, garment_mime_type)
+    if garment_image_base64 and garment_mime_type:
+        garment_bytes = decode_and_validate_image(garment_image_base64, garment_mime_type)
+        effective_garment_mime = garment_mime_type
+    elif garment_image_ref:
+        garment_bytes, effective_garment_mime = resolve_sample_garment_image(
+            garment_image_ref, images_dir=sample_images_dir
+        )
+    else:
+        raise AppError(
+            "Provide either garment_image_base64 or garment_image_ref.",
+            status_code=400,
+            code="INVALID_IMAGE",
+        )
     clean_title = title.strip()
 
     cfg = get_tryon_runtime_config()
     uploads_dir, results_dir, jobs_dir = _ensure_dirs(cfg.storage_dir)
 
     person_ref = _save_upload(uploads_dir, person_bytes, person_mime_type)
-    garment_ref = _save_upload(uploads_dir, garment_bytes, garment_mime_type)
+    garment_ref = _save_upload(uploads_dir, garment_bytes, effective_garment_mime)
 
     cache_key, raw_hex = compute_cache_key(
         person_bytes, garment_bytes, clean_title, is_mock=cfg.mock_mode
@@ -652,13 +722,13 @@ def run_tryon(
                 return _fail_and_release(code)
             person_image_id = person_upload.json()["id"]
 
-            garment_ext = _MIME_TO_EXT.get(garment_mime_type, ".jpg")
+            garment_ext = _MIME_TO_EXT.get(effective_garment_mime, ".jpg")
             garment_upload = _post_with_retries(
                 client,
                 f"{cfg.base_url}/images",
                 sleep_fn=sleep_fn,
                 headers=auth_headers,
-                files={"file": (f"garment{garment_ext}", garment_bytes, garment_mime_type)},
+                files={"file": (f"garment{garment_ext}", garment_bytes, effective_garment_mime)},
             )
             if garment_upload.status_code not in (200, 201):
                 code, _ = _extract_clothsy_error_code(garment_upload)

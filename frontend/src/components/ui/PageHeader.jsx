@@ -10,14 +10,12 @@ export function PageHeader({
 }) {
   return (
     <header
-      className={`border-b border-sand/80 pb-8 mb-10 flex flex-col gap-6 md:flex-row md:items-end md:justify-between ${className}`}
+      className={`stitch-line-bottom pb-8 mb-10 flex flex-col gap-6 md:flex-row md:items-end md:justify-between ${className}`}
     >
       <div className="max-w-2xl">
         <div className="flex flex-wrap items-center gap-3">
           {eyebrow && (
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-forest">
-              {eyebrow}
-            </p>
+            <p className="text-sm font-medium text-forest">{eyebrow}</p>
           )}
           {statusLabel && <Badge tone="neutral">{statusLabel}</Badge>}
         </div>

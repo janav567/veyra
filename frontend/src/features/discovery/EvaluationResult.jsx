@@ -35,8 +35,8 @@ export function EvaluationResult({ result, onEdit, onReset }) {
       <Card className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-forest">
-              Deterministic Evaluation (J2)
+            <p className="text-xs font-medium tracking-wide text-forest">
+              Deterministic Evaluation
             </p>
             <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-normal text-charcoal">
               Garment Fit &amp; Dressing Summary
@@ -47,35 +47,35 @@ export function EvaluationResult({ result, onEdit, onReset }) {
           </Badge>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="stitch-line pt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-sand bg-ivory p-4">
-            <p className="text-xs uppercase tracking-wider text-charcoal-muted">
+            <p className="text-xs text-charcoal-muted">
               Size Fit
             </p>
             <div className="mt-2">
-              <Badge tone={statusTone(result.size_status)}>
+              <Badge swingTag tone={statusTone(result.size_status)}>
                 {formatStatusLabel(result.size_status)}
               </Badge>
             </div>
           </div>
 
           <div className="rounded-xl border border-sand bg-ivory p-4">
-            <p className="text-xs uppercase tracking-wider text-charcoal-muted">
+            <p className="text-xs text-charcoal-muted">
               Dressing Ease
             </p>
             <div className="mt-2">
-              <Badge tone={statusTone(result.dressing_status)}>
+              <Badge swingTag tone={statusTone(result.dressing_status)}>
                 {formatStatusLabel(result.dressing_status)}
               </Badge>
             </div>
           </div>
 
           <div className="rounded-xl border border-sand bg-ivory p-4">
-            <p className="text-xs uppercase tracking-wider text-charcoal-muted">
+            <p className="text-xs text-charcoal-muted">
               Budget
             </p>
             <div className="mt-2">
-              <Badge tone={statusTone(result.budget_status)}>
+              <Badge swingTag tone={statusTone(result.budget_status)}>
                 {formatStatusLabel(result.budget_status)}
               </Badge>
             </div>
@@ -249,13 +249,21 @@ export function EvaluationResult({ result, onEdit, onReset }) {
         {result.disclaimer}
       </p>
 
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <Button
-          to={ROUTES.compare}
+          to={ROUTES.discover}
           size="lg"
           className="min-h-[52px] w-full sm:w-auto"
         >
-          Compare Options &amp; Tailor Card
+          Find Matching Options on Discover
+        </Button>
+        <Button
+          to={ROUTES.compare}
+          size="lg"
+          variant="secondary"
+          className="min-h-[52px] w-full sm:w-auto"
+        >
+          Compare &amp; Tailor Card
         </Button>
         <Button
           type="button"
@@ -273,7 +281,7 @@ export function EvaluationResult({ result, onEdit, onReset }) {
           onClick={onReset}
           className="min-h-[52px] w-full sm:w-auto"
         >
-          Check Another Garment
+          Analyze Another Garment
         </Button>
       </div>
     </section>

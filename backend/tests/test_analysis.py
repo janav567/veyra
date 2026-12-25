@@ -10,6 +10,7 @@ from app.core.errors import AppError
 from app.features.analysis.service import analyze_garment_image
 from app.models.enums import (
     ClosureType,
+    GarmentCategory,
     NecklineType,
     OpeningType,
     StretchLevel,
@@ -184,27 +185,33 @@ def test_analyze_gemini_errors_fall_back_gracefully(
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
-    # 1. Upstream HTTP 500
+    # 1. Upstream HTTP 500 (retries exhausted -> manual fallback)
+    sleeps_500: list[float] = []
     r_500 = analyze_garment_image(
         image_base64=_b64(_JPEG_BYTES),
         mime_type="image/jpeg",
         http_client=_mock_client(lambda _: httpx.Response(500, text="Server error")),
+        sleep_fn=sleeps_500.append,
     )
     assert r_500.analysis_source == "manual_fallback"
     assert r_500.manual_entry_required is True
     assert "500" in (r_500.fallback_reason or "")
+    assert sleeps_500 == [1.0, 2.0]
 
-    # 2. Network / timeout error
+    # 2. Network / timeout error (retries exhausted -> manual fallback)
     def raise_timeout(_request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timed out")
 
+    sleeps_timeout: list[float] = []
     r_timeout = analyze_garment_image(
         image_base64=_b64(_JPEG_BYTES),
         mime_type="image/jpeg",
         http_client=_mock_client(raise_timeout),
+        sleep_fn=sleeps_timeout.append,
     )
     assert r_timeout.analysis_source == "manual_fallback"
     assert r_timeout.manual_entry_required is True
+    assert sleeps_timeout == [1.0, 2.0]
 
     # 3. Non-JSON response body
     r_non_json = analyze_garment_image(
@@ -370,3 +377,97 @@ def test_analysis_endpoint_with_mocked_gemini(
     )
     assert bad_mime.status_code == 422
     assert bad_mime.json()["error"]["code"] == "validation_error"
+
+
+def test_analyze_detects_category_and_colour_with_low_confidence_coercion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_gemini_payload(
+                {
+                    "category": "jacket",
+                    "colour": "  Forest Green ",
+                    "opening_type": "full_front",
+                    "closure_type": "zipper",
+                    "neckline_type": "collar",
+                    "stretch": "none",
+                    "field_confidence": {
+                        "category": 0.93,
+                        "colour": 0.3,  # low confidence -> coerced to None
+                        "opening_type": 0.95,
+                        "closure_type": 0.92,
+                        "neckline_type": 0.89,
+                        "stretch": 0.81,
+                    },
+                }
+            ),
+        )
+
+    result = analyze_garment_image(
+        image_base64=_b64(_JPEG_BYTES),
+        mime_type="image/jpeg",
+        http_client=_mock_client(handler),
+    )
+    assert result.analysis_source == "gemini"
+    assert result.category == GarmentCategory.JACKET
+    assert result.colour is None  # coerced due to confidence < 0.5
+    assert result.field_confidence["category"] == 0.93
+    assert result.field_confidence["colour"] == 0.3
+    assert "colour" in result.missing_information
+    assert result.estimated_measurements_cm is None
+    assert result.user_confirmed is False
+
+
+def test_analyze_retries_on_503_and_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            return httpx.Response(503, json={"error": {"message": "ServiceUnavailable"}})
+        return httpx.Response(
+            200,
+            json=_gemini_payload(
+                {
+                    "category": "shirt",
+                    "colour": "Ivory",
+                    "opening_type": "full_front",
+                    "closure_type": "buttons",
+                    "neckline_type": "collar",
+                    "stretch": "none",
+                    "field_confidence": {
+                        "category": 0.95,
+                        "colour": 0.88,
+                        "opening_type": 0.96,
+                        "closure_type": 0.94,
+                        "neckline_type": 0.91,
+                        "stretch": 0.78,
+                    },
+                }
+            ),
+        )
+
+    result = analyze_garment_image(
+        image_base64=_b64(_JPEG_BYTES),
+        mime_type="image/jpeg",
+        http_client=_mock_client(handler),
+        sleep_fn=sleeps.append,
+    )
+    assert attempts == 3
+    assert sleeps == [1.0, 2.0]
+    assert result.analysis_source == "gemini"
+    assert result.category == GarmentCategory.SHIRT
+    assert result.colour == "ivory"
+    assert result.missing_information == []
+    assert result.uncertainty == UncertaintyLevel.LOW

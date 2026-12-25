@@ -514,3 +514,57 @@ def test_gitignore_excludes_uploads_and_results() -> None:
     assert "uploads/" in gitignore
     assert "results/" in gitignore
     assert "backend/data/" in gitignore
+
+
+def test_garment_image_ref_resolves_raster_and_rejects_svg_or_traversal(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    storage_dir = tmp_path / "storage"
+    images_dir = tmp_path / "sample-images"
+    images_dir.mkdir(parents=True)
+    (images_dir / "shirt.png").write_bytes(_PNG_A)
+    (images_dir / "shirt-placeholder.svg").write_text("<svg/>", encoding="utf-8")
+
+    _configure_env(monkeypatch, storage_dir, mock_mode=True)
+
+    # Valid raster sample-images ref succeeds in mock mode
+    ok = run_tryon(
+        person_image_base64=_b64(_JPEG_A),
+        person_mime_type="image/jpeg",
+        garment_image_ref="sample-images/shirt.png",
+        title="Raster Shirt",
+        consent_confirmed=True,
+        adult_confirmation=True,
+        sample_images_dir=images_dir,
+    )
+    assert ok.status == TryOnStatus.COMPLETED
+    assert ok.is_mock is True
+
+    # SVG placeholder rejected with friendly error
+    with pytest.raises(AppError) as svg_exc:
+        run_tryon(
+            person_image_base64=_b64(_JPEG_A),
+            person_mime_type="image/jpeg",
+            garment_image_ref="sample-images/shirt-placeholder.svg",
+            title="SVG Shirt",
+            consent_confirmed=True,
+            adult_confirmation=True,
+            sample_images_dir=images_dir,
+        )
+    assert svg_exc.value.status_code == 400
+    assert svg_exc.value.code == "UNSUPPORTED_IMAGE"
+
+    # Path traversal rejected
+    with pytest.raises(AppError) as trav_exc:
+        run_tryon(
+            person_image_base64=_b64(_JPEG_A),
+            person_mime_type="image/jpeg",
+            garment_image_ref="sample-images/../secret.png",
+            title="Traversal",
+            consent_confirmed=True,
+            adult_confirmation=True,
+            sample_images_dir=images_dir,
+        )
+    assert trav_exc.value.status_code == 400
+    assert trav_exc.value.code == "INVALID_IMAGE_REF"

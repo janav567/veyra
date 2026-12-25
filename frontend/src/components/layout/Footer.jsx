@@ -11,16 +11,16 @@ export function Footer() {
           <div className="md:col-span-5 space-y-4">
             <Link
               to={ROUTES.home}
-              className="inline-block font-serif text-2xl tracking-[0.22em] text-charcoal hover:text-forest transition-colors"
+              className="inline-block font-serif text-2xl tracking-[0.2em] text-charcoal hover:text-forest transition-colors"
             >
               VEYRA
             </Link>
             <p className="max-w-sm text-sm leading-relaxed text-charcoal-muted">
               Fashion Without Barriers. Connecting retail, resale, rental,
-              adaptive clothing, and inclusive sizing through one circular
-              fashion intelligence platform.
+              adaptive clothing, and inclusive sizing through one discovery
+              platform.
             </p>
-            <p className="text-xs uppercase tracking-[0.18em] text-forest">
+            <p className="text-xs tracking-wide text-forest">
               HackTheFashion Global&apos;26 · Fashion for Everyone
             </p>
           </div>
@@ -28,7 +28,7 @@ export function Footer() {
           <div className="md:col-span-7 grid grid-cols-2 gap-8 sm:grid-cols-3">
             {FOOTER_SECTIONS.map((section) => (
               <div key={section.heading}>
-                <h2 className="font-sans text-xs font-semibold uppercase tracking-[0.18em] text-charcoal">
+                <h2 className="font-sans text-xs font-semibold tracking-wide text-charcoal">
                   {section.heading}
                 </h2>
                 <ul className="mt-4 space-y-2.5">
@@ -48,11 +48,11 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col gap-3 border-t border-sand/80 pt-6 text-xs text-charcoal-muted sm:flex-row sm:items-center sm:justify-between">
+        <div className="stitch-line mt-12 flex flex-col gap-3 pt-6 text-xs text-charcoal-muted sm:flex-row sm:items-center sm:justify-between">
           <p>&copy; {year} VEYRA. Built for HackTheFashion Global&apos;26.</p>
           <p>
-            Platform framework (Task T2) — AI, try-on, and marketplace engines
-            pending.
+            Prototype platform — buy, rent, and tailor actions are simulated for
+            demonstration.
           </p>
         </div>
       </div>

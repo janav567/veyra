@@ -2,7 +2,11 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "../components/layout";
 import { ROUTES } from "../config/navigation";
 import { DiscoverPage } from "../features/discovery";
+import AnalyzePage from "../features/discovery/AnalyzePage";
+import ConfirmPage from "../features/discovery/ConfirmPage";
+import { JourneyGuard } from "../features/journey/JourneyContext";
 import { ComparePage } from "../features/marketplace";
+import DecisionPage from "../features/marketplace/DecisionPage";
 import { ProfilePage } from "../features/profile";
 import { TryOnPage } from "../features/try-on";
 import HomePage from "../pages/HomePage";
@@ -13,38 +17,102 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<Layout />}>
+        {/* Ordered 7-stage journey: / -> /analyze -> /confirm -> /profile -> /discover -> /compare -> /decision */}
         <Route path={ROUTES.home} element={<HomePage />} />
-        <Route path={ROUTES.discover} element={<DiscoverPage />} />
+        <Route path={ROUTES.analyze} element={<AnalyzePage />} />
+        <Route
+          path={ROUTES.confirm}
+          element={
+            <JourneyGuard>
+              <ConfirmPage />
+            </JourneyGuard>
+          }
+        />
+        <Route
+          path={ROUTES.profile}
+          element={
+            <JourneyGuard>
+              <ProfilePage />
+            </JourneyGuard>
+          }
+        />
+        <Route
+          path={ROUTES.discover}
+          element={
+            <JourneyGuard>
+              <DiscoverPage />
+            </JourneyGuard>
+          }
+        />
+        <Route
+          path={ROUTES.compare}
+          element={
+            <JourneyGuard>
+              <ComparePage />
+            </JourneyGuard>
+          }
+        />
+        <Route
+          path={ROUTES.decision}
+          element={
+            <JourneyGuard>
+              <DecisionPage />
+            </JourneyGuard>
+          }
+        />
+
+        {/* Legacy routes redirect through the guard */}
         <Route
           path={ROUTES.shop}
-          element={<Navigate to={`${ROUTES.discover}?route=new`} replace />}
+          element={
+            <JourneyGuard>
+              <Navigate to={`${ROUTES.discover}?route=new`} replace />
+            </JourneyGuard>
+          }
         />
         <Route
           path={ROUTES.resale}
           element={
-            <Navigate to={`${ROUTES.discover}?route=preowned`} replace />
+            <JourneyGuard>
+              <Navigate to={`${ROUTES.discover}?route=preowned`} replace />
+            </JourneyGuard>
           }
         />
         <Route
           path={ROUTES.rental}
-          element={<Navigate to={`${ROUTES.discover}?route=rental`} replace />}
+          element={
+            <JourneyGuard>
+              <Navigate to={`${ROUTES.discover}?route=rental`} replace />
+            </JourneyGuard>
+          }
         />
-        {/* Hide unfinished pages by redirecting to the main results board */}
         <Route
           path="/adapt"
-          element={<Navigate to={ROUTES.discover} replace />}
+          element={
+            <JourneyGuard>
+              <Navigate to={`${ROUTES.discover}?route=own`} replace />
+            </JourneyGuard>
+          }
         />
         <Route
           path="/wardrobe"
-          element={<Navigate to={ROUTES.discover} replace />}
+          element={
+            <JourneyGuard>
+              <Navigate to={ROUTES.discover} replace />
+            </JourneyGuard>
+          }
         />
         <Route
           path="/product/:id"
-          element={<Navigate to={ROUTES.discover} replace />}
+          element={
+            <JourneyGuard>
+              <Navigate to={ROUTES.discover} replace />
+            </JourneyGuard>
+          }
         />
-        <Route path={ROUTES.profile} element={<ProfilePage />} />
+
+        {/* Footer utility routes */}
         <Route path={ROUTES.tryOn} element={<TryOnPage />} />
-        <Route path={ROUTES.compare} element={<ComparePage />} />
         <Route path={ROUTES.status} element={<StatusPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

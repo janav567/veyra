@@ -44,6 +44,7 @@ def create_tryon_endpoint(
         person_mime_type=payload.person_mime_type,
         garment_image_base64=payload.garment_image_base64,
         garment_mime_type=payload.garment_mime_type,
+        garment_image_ref=payload.garment_image_ref,
         title=payload.title,
         garment_id=payload.garment_id,
         consent_confirmed=payload.consent_confirmed,
